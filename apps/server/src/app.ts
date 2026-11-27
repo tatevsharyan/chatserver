@@ -3,8 +3,11 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { sql } from 'drizzle-orm';
 import type { HealthResponse } from '@chat/shared';
+import { registerAuth } from './auth/hooks.js';
 import type { Config } from './config.js';
 import type { Db } from './db/client.js';
+import { registerErrorHandler } from './http/errors.js';
+import { authRoutes } from './routes/auth.js';
 
 export interface AppDeps {
   db: Db;
@@ -15,10 +18,19 @@ export interface AppDeps {
 export async function buildApp({ db, config, logger = true }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger });
 
+  // Accept only JSON (and, later, multipart) bodies. A cross-site <form> can send
+  // text/plain without a CORS preflight, so that parser is removed.
+  app.removeContentTypeParser('text/plain');
+
+  registerErrorHandler(app);
+  await registerAuth(app, db, config);
+
   app.get('/health', async (): Promise<HealthResponse> => {
     await db.execute(sql`select 1`);
     return { ok: true };
   });
+
+  authRoutes(app, db, config);
 
   // Built web app (apps/web → apps/server/public). Absent in dev and tests.
   if (existsSync(config.PUBLIC_DIR)) {

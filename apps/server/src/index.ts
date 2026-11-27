@@ -2,14 +2,17 @@ import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDb } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
+import { seedDemoUsers } from './db/seed.js';
 
 const config = loadConfig();
 const { db, pool } = createDb(config.DATABASE_URL);
 
 await runMigrations(db);
+const seeded = config.SEED_DEMO_USERS ? await seedDemoUsers(db) : false;
 
 const app = await buildApp({ db, config });
 app.log.info('migrations applied');
+if (seeded) app.log.info('seeded demo users alice@example.com and bob@example.com');
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {

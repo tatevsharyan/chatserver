@@ -11,7 +11,10 @@ docker compose up --build
 - App: http://localhost:3000
 - Mailpit (outgoing mail): http://localhost:8025
 
-Migrations run automatically when the app starts.
+Migrations run automatically when the app starts. On first start the demo users
+`alice@example.com` and `bob@example.com` are created (password `password123`).
+
+Smoke test against the running stack: `scripts/smoke-auth.sh` (curl; optional base URL argument).
 
 ## Develop
 

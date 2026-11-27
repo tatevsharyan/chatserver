@@ -23,7 +23,8 @@ Online Chat Server for the DataArt AI Code Jam. **Read DESIGN.md before any task
 
 - Run everything: `docker compose up --build` (must always work from a fresh clone). Mailpit inbox: http://localhost:8025. Seeds demo users alice and bob on first start.
 - Dev: `pnpm install`, `pnpm -r dev`
-- Tests: `pnpm -r test`. For a single file or test: `pnpm --filter server exec vitest run <path> -t "<name>"`
+- Smoke test against the running stack: `scripts/smoke-auth.sh` (curl, bash 3.2-compatible: build JSON with printf, not escaped quotes)
+- Tests: `pnpm -r test` (needs the compose `db` on :5432; uses a separate `chat_test` database). For a single file or test: `pnpm --filter server exec vitest run <path> -t "<name>"`
 - Migrations: `pnpm --filter server db:generate`. They are applied automatically on server start.
 
 ## Architecture (big picture)
