@@ -7,7 +7,16 @@ import { registerAuth } from './auth/hooks.js';
 import type { Config } from './config.js';
 import type { Db } from './db/client.js';
 import { registerErrorHandler } from './http/errors.js';
+import { ConnectionRegistry } from './realtime/registry.js';
+import { registerRealtime } from './realtime/ws.js';
 import { authRoutes } from './routes/auth.js';
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    /** Open WebSockets of this process. */
+    realtime: ConnectionRegistry;
+  }
+}
 
 export interface AppDeps {
   db: Db;
@@ -25,12 +34,16 @@ export async function buildApp({ db, config, logger = true }: AppDeps): Promise<
   registerErrorHandler(app);
   await registerAuth(app, db, config);
 
+  const registry = new ConnectionRegistry();
+  app.decorate('realtime', registry);
+  await registerRealtime(app, registry, config);
+
   app.get('/health', async (): Promise<HealthResponse> => {
     await db.execute(sql`select 1`);
     return { ok: true };
   });
 
-  authRoutes(app, db, config);
+  authRoutes(app, db, config, registry);
 
   // Built web app (apps/web → apps/server/public). Absent in dev and tests.
   if (existsSync(config.PUBLIC_DIR)) {

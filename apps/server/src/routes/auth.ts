@@ -1,4 +1,4 @@
-import { LoginRequest, RegisterRequest, type AuthResponse } from '@chat/shared';
+import { LoginRequest, RegisterRequest, WsCloseCode, type AuthResponse } from '@chat/shared';
 import { eq, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { authOf, requireAuth } from '../auth/hooks.js';
@@ -14,6 +14,7 @@ import type { Config } from '../config.js';
 import type { Db } from '../db/client.js';
 import { users } from '../db/schema.js';
 import { HttpError, parse } from '../http/errors.js';
+import type { ConnectionRegistry } from '../realtime/registry.js';
 
 const EMAIL_TAKEN = () => new HttpError(409, 'email_taken', 'Email is already registered');
 const USERNAME_TAKEN = () => new HttpError(409, 'username_taken', 'Username is already taken');
@@ -30,7 +31,18 @@ const clientInfo = (request: FastifyRequest) => ({
   ip: request.ip ?? null,
 });
 
-export function authRoutes(app: FastifyInstance, db: Db, config: Config): void {
+export function authRoutes(
+  app: FastifyInstance,
+  db: Db,
+  config: Config,
+  registry: ConnectionRegistry,
+): void {
+  /** Deletes the session row and closes that session's sockets, and nothing else (R2). */
+  const endSession = async (sessionId: string) => {
+    await deleteSession(db, sessionId);
+    registry.closeSession(sessionId, WsCloseCode.SessionEnded, 'session_ended');
+  };
+
   app.post('/auth/register', async (request, reply) => {
     const body = parse(RegisterRequest, request.body);
 
@@ -79,7 +91,7 @@ export function authRoutes(app: FastifyInstance, db: Db, config: Config): void {
     }
 
     // Replace, don't stack, a session this browser already had.
-    if (request.auth) await deleteSession(db, request.auth.session.id);
+    if (request.auth) await endSession(request.auth.session.id);
 
     const { token } = await createSession(db, {
       userId: user.id,
@@ -93,7 +105,7 @@ export function authRoutes(app: FastifyInstance, db: Db, config: Config): void {
 
   /** Ends only this browser's session (R2). Idempotent. */
   app.post('/auth/logout', async (request, reply) => {
-    if (request.auth) await deleteSession(db, request.auth.session.id);
+    if (request.auth) await endSession(request.auth.session.id);
     clearSessionCookie(reply);
     return reply.code(204).send();
   });

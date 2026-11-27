@@ -14,7 +14,10 @@ docker compose up --build
 Migrations run automatically when the app starts. On first start the demo users
 `alice@example.com` and `bob@example.com` are created (password `password123`).
 
-Smoke test against the running stack: `scripts/smoke-auth.sh` (curl; optional base URL argument).
+Smoke tests against the running stack (optional base URL argument):
+
+- `scripts/smoke-auth.sh`: register/login/logout and cookies (curl)
+- `node scripts/smoke-ws.mjs`: WebSocket auth and logout closing that session's sockets (Node 22+, no install)
 
 ## Develop
 

@@ -16,6 +16,7 @@ export default defineConfig({
       '/health': API,
       '/auth': API,
       '/me': API,
+      '/ws': { target: API, ws: true },
     },
   },
 });

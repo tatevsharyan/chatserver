@@ -13,6 +13,19 @@ const ConfigSchema = z.object({
   SMTP_URL: z.string().default('smtp://localhost:1025'),
   COOKIE_SECURE: bool.default('false'),
   SEED_DEMO_USERS: bool.default('true'),
+  /**
+   * Extra browser origins allowed to open the WebSocket, comma-separated
+   * (e.g. "https://chat.example.com"). Same-host origins are always allowed.
+   */
+  WS_ALLOWED_ORIGINS: z
+    .string()
+    .default('')
+    .transform((s) =>
+      s
+        .split(',')
+        .map((o) => o.trim())
+        .filter(Boolean),
+    ),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

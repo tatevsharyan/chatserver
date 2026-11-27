@@ -1,0 +1,29 @@
+import { z } from 'zod';
+import { PublicUser } from './auth.js';
+
+export const WS_PATH = '/ws';
+
+/** Application close codes (4000–4999 range is free for apps). */
+export const WsCloseCode = {
+  /** The session was signed out or revoked. Don't reconnect; re-check /me. */
+  SessionEnded: 4001,
+} as const;
+
+// ---- client → server ----
+
+export const ClientEvent = z.discriminatedUnion('type', [
+  /** User input or focus in this tab. Throttle to about once every 10 s. */
+  z.object({ type: z.literal('activity') }),
+  z.object({ type: z.literal('typing'), chatId: z.string().uuid() }),
+]);
+export type ClientEvent = z.infer<typeof ClientEvent>;
+
+// ---- server → client ----
+
+export const ServerEvent = z.discriminatedUnion('type', [
+  /** First event on every connection. */
+  z.object({ type: z.literal('hello'), user: PublicUser }),
+  /** A client event was rejected. The connection stays open. */
+  z.object({ type: z.literal('error'), error: z.string(), message: z.string().optional() }),
+]);
+export type ServerEvent = z.infer<typeof ServerEvent>;

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { api } from './api';
+import { RealtimeClient, type RealtimeStatus } from './ws';
 
 export function App() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
@@ -25,16 +26,34 @@ function SignedIn({ username }: { username: string }) {
     mutationFn: api.logout,
     onSuccess: () => qc.setQueryData(['me'], null),
   });
+  const realtime = useRealtimeStatus();
   return (
     <>
       <p>
         Signed in as <strong>{username}</strong>
       </p>
+      <p>Realtime: {realtime}</p>
       <button onClick={() => logout.mutate()} disabled={logout.isPending}>
         Sign out
       </button>
     </>
   );
+}
+
+/** Keeps a WebSocket open while signed in. */
+function useRealtimeStatus(): RealtimeStatus {
+  const qc = useQueryClient();
+  const [status, setStatus] = useState<RealtimeStatus>('connecting');
+  useEffect(() => {
+    const client = new RealtimeClient({
+      onStatus: setStatus,
+      // Signed out from another place: re-check who we are.
+      onSessionEnded: () => void qc.invalidateQueries({ queryKey: ['me'] }),
+    });
+    client.start();
+    return () => client.stop();
+  }, [qc]);
+  return status;
 }
 
 function AuthForm() {
