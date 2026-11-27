@@ -1,0 +1,45 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: chat
+      POSTGRES_PASSWORD: chat
+      POSTGRES_DB: chat
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      # Exposed for local dev and tests (pnpm dev / pnpm test).
+      - '5432:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U chat -d chat']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - '8025:8025' # web inbox
+      - '1025:1025' # SMTP
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://chat:chat@db:5432/chat
+      SMTP_URL: smtp://mailpit:1025
+      FILES_DIR: /data/files
+      COOKIE_SECURE: 'false'
+      PORT: '3000'
+    ports:
+      - '3000:3000'
+    volumes:
+      - files:/data/files
+
+volumes:
+  pgdata:
+  files:
