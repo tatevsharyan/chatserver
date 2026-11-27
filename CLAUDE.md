@@ -48,4 +48,4 @@ Online Chat Server for the DataArt AI Code Jam. **Read DESIGN.md before any task
 
 ## Git
 
-- Remote `origin`: DataArt GitLab. Submission: public GitHub repo (mirror). Make small commits, one per step.
+- Remote `origin`: DataArt GitLab. Submission: public GitHub repo (mirror). Make small commits, one per step, but always ask the user before committing or pushing.
