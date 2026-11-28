@@ -19,7 +19,7 @@ A classic web chat (not Slack/Discord-style): rooms + contacts on a sidebar, cha
 - Text (≤ 3 KB UTF-8, multiline, emoji), replies, edit (“edited” marker), delete
 - Attachments: images (≤ 3 MB) and files (≤ 20 MB), upload button + paste, original filename + optional comment, access tied to current membership
 - Unread indicators per room/contact; infinite scroll over 10k+ messages
-- **Must run with `docker compose up` from a public GitHub repo** (§7)
+- **Must run with `docker compose up` from a fresh clone of the repo** (§7 asks for a public GitHub repo; we host on corporate GitLab, see §13)
 
 Targets: 300 concurrent users, rooms up to 1000 members, delivery < 3 s, presence < 2 s (§3).
 Stretch: Jabber/XMPP client access + server federation + load test (§6).
@@ -254,7 +254,7 @@ Two days, so the order matters more than polish. Each stage ends with something 
 
 ### Repo & submission
 
-- Day-to-day remote: DataArt GitLab. **Submission must be a public GitHub repo (§7)** — create it on day 1 and set up a GitLab push mirror to it (Settings → Repository → Mirroring repositories), or push to both remotes. Check the public repo builds from a fresh clone before the deadline, and that nothing internal (tokens, `.env` with real values) is committed.
+- The only remote is the corporate GitLab, which is also what we submit. There is no GitHub repo or mirror. Before the deadline, check that a fresh clone from GitLab builds with `docker compose up`, and that nothing internal (tokens, `.env` with real values) is committed.
 
 ### Stage 1 — tech prototypes (Fri afternoon)
 
@@ -309,6 +309,7 @@ Only start if Stage 2 + attachments are solid. Treat it as integration:
 - **Q4** Can any member invite to a private room? §2.4.9 says “users may invite”. _Default here: yes, any member._
 - **Q5** On account deletion, what happens to that user's messages in other people's rooms and to DM history? Spec only requires owned rooms to go. _Default here: keep messages, show author as “deleted user”._
 - **Q6** Password reset delivery — Mailpit in compose (default) vs. logging the link to the console.
+- **Submission host:** requirements §7 ask for a public GitHub repo; we decided (Nov 28) to use the corporate GitLab instead. *Confirm with the organisers that a GitLab link is accepted, and that reviewers can access it.*
 - **Submission deadline time on Mon Nov 30:** _[fill in from the organisers]_
 
 ## 14. Working with your coding agent
