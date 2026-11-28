@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PublicUser } from './auth.js';
+import { Message } from './chat.js';
 
 export const WS_PATH = '/ws';
 
@@ -23,6 +24,8 @@ export type ClientEvent = z.infer<typeof ClientEvent>;
 export const ServerEvent = z.discriminatedUnion('type', [
   /** First event on every connection. */
   z.object({ type: z.literal('hello'), user: PublicUser }),
+  /** A message was saved in a chat this user can read. */
+  z.object({ type: z.literal('message.new'), message: Message }),
   /** A client event was rejected. The connection stays open. */
   z.object({ type: z.literal('error'), error: z.string(), message: z.string().optional() }),
 ]);

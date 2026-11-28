@@ -1,5 +1,17 @@
 import { sql } from 'drizzle-orm';
-import { boolean, index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import {
+  type AnyPgColumn,
+  bigint,
+  bigserial,
+  boolean,
+  index,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 export const users = pgTable(
   'users',
@@ -44,3 +56,52 @@ export const sessions = pgTable(
 );
 
 export type SessionRow = typeof sessions.$inferSelect;
+
+export const chatKind = pgEnum('chat_kind', ['room', 'dm']);
+export const roomVisibility = pgEnum('room_visibility', ['public', 'private']);
+
+/**
+ * Rooms and DMs share one table, so messages, attachments, unread counts and
+ * history are written once (DESIGN.md §4). DM columns arrive with step 10.
+ */
+export const chats = pgTable(
+  'chats',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: chatKind('kind').notNull(),
+    // Rooms only.
+    name: text('name'),
+    description: text('description'),
+    visibility: roomVisibility('visibility'),
+    ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  // Room names are unique regardless of case (R1).
+  (t) => [uniqueIndex('chats_name_lower_key').on(sql`lower(${t.name})`)],
+);
+
+export type ChatRow = typeof chats.$inferSelect;
+
+export const messages = pgTable(
+  'messages',
+  {
+    // bigint ids stay below 2^53, so 'number' mode is safe.
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    chatId: uuid('chat_id')
+      .notNull()
+      .references(() => chats.id, { onDelete: 'cascade' }),
+    // NULL once the author's account is deleted.
+    authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
+    body: text('body').notNull(),
+    replyToId: bigint('reply_to_id', { mode: 'number' }).references(
+      (): AnyPgColumn => messages.id,
+      { onDelete: 'set null' },
+    ),
+    editedAt: timestamp('edited_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  // History is paged by id within a chat, newest first.
+  (t) => [index('messages_chat_id_id_idx').on(t.chatId, t.id.desc())],
+);
+
+export type MessageRow = typeof messages.$inferSelect;

@@ -1,0 +1,77 @@
+import { z } from 'zod';
+
+/** DESIGN.md §7: message text is at most 3 KB of UTF-8. */
+export const MESSAGE_MAX_BYTES = 3072;
+export const HISTORY_PAGE_DEFAULT = 50;
+export const HISTORY_PAGE_MAX = 100;
+
+/**
+ * UTF-8 byte length, same as Buffer.byteLength(s, 'utf8') and TextEncoder.
+ * Written out so the shared package needs neither DOM nor Node types.
+ */
+export function utf8Length(s: string): number {
+  let bytes = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) bytes += 1;
+    else if (c < 0x800) bytes += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      bytes += 4; // surrogate pair = one code point above U+FFFF (most emoji)
+      i++;
+    } else bytes += 3; // rest of the BMP; a lone surrogate encodes as U+FFFD
+  }
+  return bytes;
+}
+
+export const messageBodySchema = z
+  .string()
+  // Cheap pre-check: every UTF-16 unit is at least one UTF-8 byte.
+  .max(MESSAGE_MAX_BYTES, `At most ${MESSAGE_MAX_BYTES} bytes`)
+  .refine((s) => utf8Length(s) <= MESSAGE_MAX_BYTES, `At most ${MESSAGE_MAX_BYTES} bytes`)
+  .refine((s) => s.trim().length > 0, 'Message is empty');
+
+export const ChatSummary = z.object({
+  id: z.string().uuid(),
+  kind: z.enum(['room', 'dm']),
+  name: z.string().nullable(),
+  description: z.string().nullable(),
+  visibility: z.enum(['public', 'private']).nullable(),
+});
+export type ChatSummary = z.infer<typeof ChatSummary>;
+
+export const ChatListResponse = z.object({ chats: z.array(ChatSummary) });
+export type ChatListResponse = z.infer<typeof ChatListResponse>;
+
+export const Message = z.object({
+  id: z.number().int(),
+  chatId: z.string().uuid(),
+  /** null once the author deleted their account. */
+  author: z.object({ id: z.string().uuid(), username: z.string() }).nullable(),
+  body: z.string(),
+  replyToId: z.number().int().nullable(),
+  editedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type Message = z.infer<typeof Message>;
+
+export const ChatIdParams = z.object({ id: z.string().uuid() });
+
+export const HistoryQuery = z.object({
+  /** Return messages with id < before (exclusive). Omit for the newest page. */
+  before: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(HISTORY_PAGE_MAX).default(HISTORY_PAGE_DEFAULT),
+});
+export type HistoryQuery = z.input<typeof HistoryQuery>;
+
+export const HistoryResponse = z.object({
+  /** Newest first. */
+  messages: z.array(Message),
+  hasMore: z.boolean(),
+});
+export type HistoryResponse = z.infer<typeof HistoryResponse>;
+
+export const SendMessageRequest = z.object({ body: messageBodySchema });
+export type SendMessageRequest = z.input<typeof SendMessageRequest>;
+
+export const SendMessageResponse = z.object({ message: Message });
+export type SendMessageResponse = z.infer<typeof SendMessageResponse>;

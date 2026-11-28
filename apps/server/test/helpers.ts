@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
+import { ensureGlobalChat } from '../src/chats/global.js';
 import { createDb, type Db } from '../src/db/client.js';
 
 export const TEST_DATABASE_URL =
@@ -32,7 +33,9 @@ export async function createTestApp(): Promise<TestContext> {
   };
 }
 
-/** Empties every table touched by the tests. */
+/** Empties every table, then recreates the global chat. */
 export async function resetDb(db: Db): Promise<void> {
-  await db.execute(sql`truncate table users restart identity cascade`);
+  // CASCADE also empties chats (owner_id) and messages (author_id, chat_id).
+  await db.execute(sql`truncate table users, chats, messages restart identity cascade`);
+  await ensureGlobalChat(db);
 }

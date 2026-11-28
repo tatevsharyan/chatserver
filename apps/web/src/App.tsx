@@ -1,52 +1,79 @@
+import type { PublicUser } from '@chat/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from './api';
+import { ChatView } from './ChatView';
+import { addMessage } from './messages';
 import { RealtimeClient, type RealtimeStatus } from './ws';
 
 export function App() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
 
   return (
-    <main style={{ fontFamily: 'system-ui, sans-serif', padding: 24, maxWidth: 360 }}>
-      <h1>Chat</h1>
+    <main style={{ fontFamily: 'system-ui, sans-serif', padding: 24, maxWidth: 760 }}>
       {me.isPending ? (
         <p>Loading…</p>
       ) : me.data ? (
-        <SignedIn username={me.data.username} />
+        <SignedIn user={me.data} />
       ) : (
-        <AuthForm />
+        <>
+          <h1>Chat</h1>
+          <AuthForm />
+        </>
       )}
     </main>
   );
 }
 
-function SignedIn({ username }: { username: string }) {
+function SignedIn({ user }: { user: PublicUser }) {
   const qc = useQueryClient();
+  const realtime = useRealtime();
+  const chats = useQuery({ queryKey: ['chats'], queryFn: api.chats });
   const logout = useMutation({
     mutationFn: api.logout,
-    onSuccess: () => qc.setQueryData(['me'], null),
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: ['messages'] });
+      qc.removeQueries({ queryKey: ['chats'] });
+      qc.setQueryData(['me'], null);
+    },
   });
-  const realtime = useRealtimeStatus();
+  const chat = chats.data?.[0];
+
   return (
     <>
-      <p>
-        Signed in as <strong>{username}</strong>
-      </p>
-      <p>Realtime: {realtime}</p>
-      <button onClick={() => logout.mutate()} disabled={logout.isPending}>
-        Sign out
-      </button>
+      <header style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12 }}>
+        <h1 style={{ margin: 0, flex: 1 }}>Chat</h1>
+        <span>
+          <strong>{user.username}</strong>{' '}
+          <span style={{ color: realtime === 'open' ? 'green' : '#b60' }}>● {realtime}</span>
+        </span>
+        <button onClick={() => logout.mutate()} disabled={logout.isPending}>
+          Sign out
+        </button>
+      </header>
+      {chats.isError && <p style={{ color: 'crimson' }}>Could not load chats.</p>}
+      {chat && <ChatView chat={chat} myUserId={user.id} />}
     </>
   );
 }
 
-/** Keeps a WebSocket open while signed in. */
-function useRealtimeStatus(): RealtimeStatus {
+/** Keeps one WebSocket open while signed in and applies its events to the cache. */
+function useRealtime(): RealtimeStatus {
   const qc = useQueryClient();
   const [status, setStatus] = useState<RealtimeStatus>('connecting');
   useEffect(() => {
+    let wasOpen = false;
     const client = new RealtimeClient({
-      onStatus: setStatus,
+      onStatus: (s) => {
+        setStatus(s);
+        if (s !== 'open') return;
+        // Reconnected: events may have been missed while offline, so reload.
+        if (wasOpen) void qc.invalidateQueries({ queryKey: ['messages'] });
+        wasOpen = true;
+      },
+      onEvent: (event) => {
+        if (event.type === 'message.new') addMessage(qc, event.message);
+      },
       // Signed out from another place: re-check who we are.
       onSessionEnded: () => void qc.invalidateQueries({ queryKey: ['me'] }),
     });

@@ -69,6 +69,16 @@ export class ConnectionRegistry {
     for (const conn of this.connectionsOfUser(userId)) this.send(conn, event);
   }
 
+  /** Sends to every open socket of every user. */
+  broadcast(event: ServerEvent): void {
+    const data = JSON.stringify(event);
+    for (const set of this.byUser.values()) {
+      for (const conn of set) {
+        if (conn.socket.readyState === conn.socket.OPEN) conn.socket.send(data);
+      }
+    }
+  }
+
   /** Closes every socket of a session (sign-out, revoke: R2). */
   closeSession(sessionId: string, code: number, reason: string): void {
     // Copy first: 'close' handlers remove entries while we iterate.

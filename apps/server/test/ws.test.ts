@@ -1,6 +1,7 @@
-import { WS_PATH, WsCloseCode, type ServerEvent } from '@chat/shared';
+import { WsCloseCode } from '@chat/shared';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, resetDb, type TestContext } from './helpers.js';
+import { WS_TEST_HOST, closeAllSockets, openReadySocket, openSocket } from './ws-client.js';
 
 let ctx: TestContext;
 
@@ -14,14 +15,11 @@ beforeEach(async () => {
   await resetDb(ctx.db);
 });
 
-type TestSocket = Awaited<ReturnType<TestContext['app']['injectWS']>>;
-const open: TestSocket[] = [];
 afterEach(async () => {
-  for (const ws of open.splice(0)) ws.terminate();
-  await vi.waitFor(() => expect(ctx.app.realtime.size).toBe(0));
+  await closeAllSockets(ctx.app);
 });
 
-const HOST = 'chat.test';
+const HOST = WS_TEST_HOST;
 const USER = { email: 'alice@example.com', username: 'alice', password: 'correct-horse' };
 
 async function register(): Promise<string> {
@@ -41,48 +39,8 @@ async function login(sid?: string): Promise<string> {
   return res.cookies.find((c) => c.name === 'sid')!.value;
 }
 
-/** Opens a socket and buffers its events from the very first one. */
-async function connect(opts: { sid?: string; origin?: string } = {}) {
-  const buffered: ServerEvent[] = [];
-  const waiting: ((e: ServerEvent) => void)[] = [];
-  let onClose!: (c: { code: number; reason: string }) => void;
-  const closed = new Promise<{ code: number; reason: string }>((r) => (onClose = r));
-
-  const headers: Record<string, string> = { host: HOST };
-  if (opts.sid) headers.cookie = `sid=${opts.sid}`;
-  if (opts.origin) headers.origin = opts.origin;
-
-  const ws = await ctx.app.injectWS(
-    WS_PATH,
-    { headers },
-    {
-      onInit(socket) {
-        socket.on('message', (data) => {
-          const event = JSON.parse(data.toString()) as ServerEvent;
-          const waiter = waiting.shift();
-          if (waiter) waiter(event);
-          else buffered.push(event);
-        });
-        socket.on('close', (code, reason) => onClose({ code, reason: reason.toString() }));
-      },
-    },
-  );
-  open.push(ws);
-
-  const next = () =>
-    buffered.length
-      ? Promise.resolve(buffered.shift()!)
-      : new Promise<ServerEvent>((r) => waiting.push(r));
-  const sendJson = (value: unknown) => ws.send(JSON.stringify(value));
-  return { ws, next, closed, sendJson };
-}
-
-/** Connects and consumes the hello event. */
-async function connectReady(sid: string) {
-  const client = await connect({ sid });
-  expect((await client.next()).type).toBe('hello');
-  return client;
-}
+const connect = (opts: { sid?: string; origin?: string } = {}) => openSocket(ctx.app, opts);
+const connectReady = (sid: string) => openReadySocket(ctx.app, sid);
 
 describe('WebSocket handshake', () => {
   it('rejects a request without a session cookie', async () => {

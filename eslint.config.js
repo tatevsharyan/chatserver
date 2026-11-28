@@ -13,6 +13,14 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    rules: {
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
+      ],
+    },
+  },
+  {
     // Plain Node scripts (TypeScript files get globals from their tsconfig).
     files: ['**/*.{js,mjs}'],
     languageOptions: {

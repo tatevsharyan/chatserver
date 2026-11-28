@@ -10,6 +10,7 @@ import { registerErrorHandler } from './http/errors.js';
 import { ConnectionRegistry } from './realtime/registry.js';
 import { registerRealtime } from './realtime/ws.js';
 import { authRoutes } from './routes/auth.js';
+import { chatRoutes } from './routes/chats.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -44,6 +45,7 @@ export async function buildApp({ db, config, logger = true }: AppDeps): Promise<
   });
 
   authRoutes(app, db, config, registry);
+  chatRoutes(app, db, registry);
 
   // Built web app (apps/web → apps/server/public). Absent in dev and tests.
   if (existsSync(config.PUBLIC_DIR)) {

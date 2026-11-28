@@ -1,4 +1,12 @@
-import { ApiError, AuthResponse, type LoginRequest, type RegisterRequest } from '@chat/shared';
+import {
+  ApiError,
+  AuthResponse,
+  ChatListResponse,
+  HistoryResponse,
+  SendMessageResponse,
+  type LoginRequest,
+  type RegisterRequest,
+} from '@chat/shared';
 
 export class ApiRequestError extends Error {
   constructor(
@@ -39,4 +47,15 @@ export const api = {
   login: (body: LoginRequest) =>
     request('POST', '/auth/login', (d) => AuthResponse.parse(d).user, body),
   logout: () => request('POST', '/auth/logout', () => undefined),
+
+  chats: () => request('GET', '/chats', (d) => ChatListResponse.parse(d).chats),
+  /** Newest first; pass the oldest id you have as `before` for the previous page. */
+  history: (chatId: string, before?: number) =>
+    request('GET', `/chats/${chatId}/messages${before ? `?before=${before}` : ''}`, (d) =>
+      HistoryResponse.parse(d),
+    ),
+  send: (chatId: string, body: string) =>
+    request('POST', `/chats/${chatId}/messages`, (d) => SendMessageResponse.parse(d).message, {
+      body,
+    }),
 };

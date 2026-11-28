@@ -23,7 +23,7 @@ Online Chat Server for the DataArt AI Code Jam. **Read DESIGN.md before any task
 
 - Run everything: `docker compose up --build` (must always work from a fresh clone). Mailpit inbox: http://localhost:8025. Seeds demo users alice and bob on first start.
 - Dev: `pnpm install`, `pnpm -r dev`
-- Smoke tests against the running stack: `scripts/smoke-auth.sh` (curl, bash 3.2-compatible: build JSON with printf, not escaped quotes) and `node scripts/smoke-ws.mjs`
+- Smoke tests against the running stack: `scripts/smoke-auth.sh` (curl, bash 3.2-compatible: build JSON with printf, not escaped quotes) and `node scripts/smoke-{ws,chat}.mjs` (shared helpers in `scripts/lib/smoke.mjs`)
 - Tests: `pnpm -r test` (needs the compose `db` on :5432; uses a separate `chat_test` database). WebSocket tests use `app.injectWS` with `onInit` to catch the first event. Its in-memory socket never finishes a graceful close, so tests call `terminate()`. For a single file or test: `pnpm --filter @chat/server exec vitest run <path> -t "<name>"`
 - Migrations: `pnpm --filter @chat/server db:generate`. They are applied automatically on server start.
 
