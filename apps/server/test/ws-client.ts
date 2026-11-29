@@ -14,11 +14,15 @@ export async function closeAllSockets(app: FastifyInstance): Promise<void> {
   await vi.waitFor(() => expect(app.realtime.size).toBe(0));
 }
 
+export interface SocketOptions {
+  sid?: string;
+  origin?: string;
+  /** Keep `presence` events. Off by default so other tests see only their own events. */
+  presence?: boolean;
+}
+
 /** Opens a socket through injectWS and buffers its events from the very first one. */
-export async function openSocket(
-  app: FastifyInstance,
-  opts: { sid?: string; origin?: string } = {},
-) {
+export async function openSocket(app: FastifyInstance, opts: SocketOptions = {}) {
   const buffered: ServerEvent[] = [];
   const waiting: ((e: ServerEvent) => void)[] = [];
   let onClose!: (c: { code: number; reason: string }) => void;
@@ -35,11 +39,15 @@ export async function openSocket(
       onInit(socket) {
         socket.on('message', (data) => {
           const event = JSON.parse(data.toString()) as ServerEvent;
+          if (event.type === 'presence' && !opts.presence) return;
           const waiter = waiting.shift();
           if (waiter) waiter(event);
           else buffered.push(event);
         });
         socket.on('close', (code, reason) => onClose({ code, reason: reason.toString() }));
+        // injectWS builds its client without ws's client setup, so autoPong is
+        // off. Browsers always answer pings; do the same here.
+        socket.on('ping', (payload) => socket.pong(payload));
       },
     },
   );
@@ -61,8 +69,12 @@ export async function openSocket(
 }
 
 /** Opens a socket and consumes its hello event. */
-export async function openReadySocket(app: FastifyInstance, sid: string) {
-  const client = await openSocket(app, { sid });
+export async function openReadySocket(
+  app: FastifyInstance,
+  sid: string,
+  opts: Omit<SocketOptions, 'sid'> = {},
+) {
+  const client = await openSocket(app, { ...opts, sid });
   expect((await client.next()).type).toBe('hello');
   return client;
 }

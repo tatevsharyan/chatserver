@@ -7,6 +7,7 @@ import { registerAuth } from './auth/hooks.js';
 import type { Config } from './config.js';
 import type { Db } from './db/client.js';
 import { registerErrorHandler } from './http/errors.js';
+import { PresenceTracker } from './realtime/presence.js';
 import { ConnectionRegistry } from './realtime/registry.js';
 import { registerRealtime } from './realtime/ws.js';
 import { authRoutes } from './routes/auth.js';
@@ -16,6 +17,8 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** Open WebSockets of this process. */
     realtime: ConnectionRegistry;
+    /** Online/AFK/offline per user (R3). */
+    presence: PresenceTracker;
   }
 }
 
@@ -36,8 +39,14 @@ export async function buildApp({ db, config, logger = true }: AppDeps): Promise<
   await registerAuth(app, db, config);
 
   const registry = new ConnectionRegistry();
+  // Stage 1: everyone signed in shares the global chat, so every presence
+  // change goes to every socket. Step 6/10: only friends and room co-members.
+  const presence = new PresenceTracker(registry, (userId, status) =>
+    registry.broadcast({ type: 'presence', userId, status }),
+  );
   app.decorate('realtime', registry);
-  await registerRealtime(app, registry, config);
+  app.decorate('presence', presence);
+  await registerRealtime(app, registry, presence, config);
 
   app.get('/health', async (): Promise<HealthResponse> => {
     await db.execute(sql`select 1`);
@@ -45,7 +54,7 @@ export async function buildApp({ db, config, logger = true }: AppDeps): Promise<
   });
 
   authRoutes(app, db, config, registry);
-  chatRoutes(app, db, registry);
+  chatRoutes(app, db, registry, presence);
 
   // Built web app (apps/web → apps/server/public). Absent in dev and tests.
   if (existsSync(config.PUBLIC_DIR)) {

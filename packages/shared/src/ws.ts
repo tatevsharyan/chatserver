@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { PublicUser } from './auth.js';
 import { Message } from './chat.js';
+import { PresenceStatus } from './presence.js';
 
 export const WS_PATH = '/ws';
 
@@ -26,6 +27,12 @@ export const ServerEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), user: PublicUser }),
   /** A message was saved in a chat this user can read. */
   z.object({ type: z.literal('message.new'), message: Message }),
+  /** A user's presence changed (R3). Sent only on change. */
+  z.object({
+    type: z.literal('presence'),
+    userId: z.string().uuid(),
+    status: PresenceStatus,
+  }),
   /** A client event was rejected. The connection stays open. */
   z.object({ type: z.literal('error'), error: z.string(), message: z.string().optional() }),
 ]);

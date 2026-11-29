@@ -82,10 +82,10 @@ export async function connect({ sid, origin } = {}) {
   };
   ws.onclose = (e) => resolveClosed({ code: e.code, reason: e.reason });
 
-  const next = () =>
+  const next = (ms = TIMEOUT_MS) =>
     events.length
       ? Promise.resolve(events.shift())
-      : withTimeout(new Promise((r) => waiting.push(r)), 'next event');
+      : withTimeout(new Promise((r) => waiting.push(r)), 'next event', ms);
   const send = (value) => ws.send(typeof value === 'string' ? value : JSON.stringify(value));
 
   const ok = await withTimeout(

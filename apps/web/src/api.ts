@@ -2,6 +2,7 @@ import {
   ApiError,
   AuthResponse,
   ChatListResponse,
+  ChatMembersResponse,
   HistoryResponse,
   SendMessageResponse,
   type LoginRequest,
@@ -49,6 +50,8 @@ export const api = {
   logout: () => request('POST', '/auth/logout', () => undefined),
 
   chats: () => request('GET', '/chats', (d) => ChatListResponse.parse(d).chats),
+  members: (chatId: string) =>
+    request('GET', `/chats/${chatId}/members`, (d) => ChatMembersResponse.parse(d).members),
   /** Newest first; pass the oldest id you have as `before` for the previous page. */
   history: (chatId: string, before?: number) =>
     request('GET', `/chats/${chatId}/messages${before ? `?before=${before}` : ''}`, (d) =>

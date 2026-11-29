@@ -36,8 +36,11 @@ export class RealtimeClient {
     this.socket = null;
   }
 
-  send(event: ClientEvent): void {
-    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(event));
+  /** Returns false if the socket isn't open (the event is dropped). */
+  send(event: ClientEvent): boolean {
+    if (this.socket?.readyState !== WebSocket.OPEN) return false;
+    this.socket.send(JSON.stringify(event));
+    return true;
   }
 
   private open(): void {

@@ -309,6 +309,7 @@ Only start if Stage 2 + attachments are solid. Treat it as integration:
 - **Q4** Can any member invite to a private room? §2.4.9 says “users may invite”. _Default here: yes, any member._
 - **Q5** On account deletion, what happens to that user's messages in other people's rooms and to DM history? Spec only requires owned rooms to go. _Default here: keep messages, show author as “deleted user”._
 - **Q6** Password reset delivery — Mailpit in compose (default) vs. logging the link to the console.
+- **Presence audience (Stage 1, decided Nov 29):** while only the global chat exists, every presence change goes to every socket, and `GET /chats/:id/members` lists all users with their status. From step 6/10 it narrows to friends + room co-members (§6).
 - **Submission host:** requirements §7 ask for a public GitHub repo; we decided (Nov 28) to use the corporate GitLab instead. *Confirm with the organisers that a GitLab link is accepted, and that reviewers can access it.*
 - **Submission deadline time on Mon Nov 30:** _[fill in from the organisers]_
 

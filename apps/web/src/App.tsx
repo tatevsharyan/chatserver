@@ -3,14 +3,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from './api';
 import { ChatView } from './ChatView';
+import { MembersPanel } from './MembersPanel';
 import { addMessage } from './messages';
+import { applyPresence, trackActivity } from './presence';
 import { RealtimeClient, type RealtimeStatus } from './ws';
 
 export function App() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
 
   return (
-    <main style={{ fontFamily: 'system-ui, sans-serif', padding: 24, maxWidth: 760 }}>
+    <main style={{ fontFamily: 'system-ui, sans-serif', padding: 24, maxWidth: 1000 }}>
       {me.isPending ? (
         <p>Loading…</p>
       ) : me.data ? (
@@ -52,7 +54,14 @@ function SignedIn({ user }: { user: PublicUser }) {
         </button>
       </header>
       {chats.isError && <p style={{ color: 'crimson' }}>Could not load chats.</p>}
-      {chat && <ChatView chat={chat} myUserId={user.id} />}
+      {chat && (
+        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <ChatView chat={chat} myUserId={user.id} />
+          </div>
+          <MembersPanel chatId={chat.id} myUserId={user.id} />
+        </div>
+      )}
     </>
   );
 }
@@ -67,18 +76,25 @@ function useRealtime(): RealtimeStatus {
       onStatus: (s) => {
         setStatus(s);
         if (s !== 'open') return;
-        // Reconnected: events may have been missed while offline, so reload.
+        // Presence is only pushed on change, so take a fresh snapshot on every open.
+        void qc.invalidateQueries({ queryKey: ['members'] });
+        // Reconnected: messages may have been missed while offline, so reload.
         if (wasOpen) void qc.invalidateQueries({ queryKey: ['messages'] });
         wasOpen = true;
       },
       onEvent: (event) => {
         if (event.type === 'message.new') addMessage(qc, event.message);
+        else if (event.type === 'presence') applyPresence(qc, event.userId, event.status);
       },
       // Signed out from another place: re-check who we are.
       onSessionEnded: () => void qc.invalidateQueries({ queryKey: ['me'] }),
     });
     client.start();
-    return () => client.stop();
+    const stopTracking = trackActivity(() => client.send({ type: 'activity' }));
+    return () => {
+      stopTracking();
+      client.stop();
+    };
   }, [qc]);
   return status;
 }

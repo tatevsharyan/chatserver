@@ -10,6 +10,14 @@ import { BASE, check, connect, newUser, request, run, sleep } from './lib/smoke.
 
 const SESSION_ENDED = 4001;
 
+/** Next error event, skipping broadcasts (presence, messages) from other users. */
+async function nextError(tab) {
+  for (;;) {
+    const event = await tab.next();
+    if (event.type === 'error') return event;
+  }
+}
+
 await run('WebSocket auth (step 3)', async () => {
   const { username, email, password } = newUser('smoke_ws');
   console.log(`test user: ${username}`);
@@ -47,9 +55,9 @@ await run('WebSocket auth (step 3)', async () => {
 
   console.log('Client events');
   a1.send('{not json');
-  check('invalid JSON → error event', (await a1.next()).error === 'invalid_json');
+  check('invalid JSON → error event', (await nextError(a1)).error === 'invalid_json');
   a1.send({ type: 'launch-rockets' });
-  check('unknown event → error event', (await a1.next()).error === 'invalid_event');
+  check('unknown event → error event', (await nextError(a1)).error === 'invalid_event');
   a1.send({ type: 'activity' });
   await sleep(200);
   check('activity accepted, socket still open', a1.ws.readyState === WebSocket.OPEN);
