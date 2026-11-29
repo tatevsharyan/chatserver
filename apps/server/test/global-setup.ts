@@ -1,5 +1,4 @@
 import pg from 'pg';
-import { ensureGlobalChat } from '../src/chats/global.js';
 import { createDb } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { TEST_DATABASE_URL } from './helpers.js';
@@ -20,6 +19,5 @@ export default async function setup(): Promise<void> {
 
   const { db, pool } = createDb(TEST_DATABASE_URL);
   await runMigrations(db);
-  await ensureGlobalChat(db);
   await pool.end();
 }

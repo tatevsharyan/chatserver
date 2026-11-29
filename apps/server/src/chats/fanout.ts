@@ -1,21 +1,21 @@
 import type { ServerEvent } from '@chat/shared';
-import type { ChatRow } from '../db/schema.js';
+import type { Db } from '../db/client.js';
 import type { ConnectionRegistry } from '../realtime/registry.js';
-import { GLOBAL_CHAT_ID } from './global.js';
+import { memberIdsOf } from './rooms.js';
 
 /**
- * Pushes an event to every connected user who can read the chat. Call only
- * after the DB write has committed (DESIGN.md §6). Offline users get nothing
- * here; they read the history on their next load (R11).
+ * Pushes an event to every connected member of the chat (all their tabs).
+ * Call only after the DB write has committed (DESIGN.md §6). Offline members
+ * get nothing here; they read the history on their next load (R11).
+ * `alsoTo` reaches users who are no longer members (e.g. the one who left).
  */
-export function publishToChat(
+export async function publishToChat(
+  db: Db,
   registry: ConnectionRegistry,
-  chat: ChatRow,
+  chatId: string,
   event: ServerEvent,
-): void {
-  if (chat.id === GLOBAL_CHAT_ID) {
-    registry.broadcast(event);
-    return;
-  }
-  // Step 6: loop over chat members and registry.sendToUser(memberId, event).
+  alsoTo: readonly string[] = [],
+): Promise<void> {
+  const ids = new Set([...(await memberIdsOf(db, chatId)), ...alsoTo]);
+  for (const userId of ids) registry.sendToUser(userId, event);
 }

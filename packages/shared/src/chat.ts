@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MemberRole } from './rooms.js';
 
 /** DESIGN.md §7: message text is at most 3 KB of UTF-8. */
 export const MESSAGE_MAX_BYTES = 3072;
@@ -36,11 +37,16 @@ export const ChatSummary = z.object({
   name: z.string().nullable(),
   description: z.string().nullable(),
   visibility: z.enum(['public', 'private']).nullable(),
+  /** The caller's role in this chat. */
+  role: MemberRole,
 });
 export type ChatSummary = z.infer<typeof ChatSummary>;
 
 export const ChatListResponse = z.object({ chats: z.array(ChatSummary) });
 export type ChatListResponse = z.infer<typeof ChatListResponse>;
+
+export const ChatResponse = z.object({ chat: ChatSummary });
+export type ChatResponse = z.infer<typeof ChatResponse>;
 
 export const Message = z.object({
   id: z.number().int(),

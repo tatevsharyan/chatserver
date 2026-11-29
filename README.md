@@ -18,7 +18,8 @@ Smoke tests against the running stack (optional base URL argument):
 
 - `scripts/smoke-auth.sh`: register/login/logout and cookies (curl)
 - `node scripts/smoke-ws.mjs`: WebSocket auth and logout closing that session's sockets (Node 22+, no install)
-- `node scripts/smoke-chat.mjs`: global chat send → live delivery, history paging, offline messages (Node 22+)
+- `node scripts/smoke-rooms.mjs`: create, catalog search, join/leave, owner can't leave, private room invitations (Node 22+)
+- `node scripts/smoke-chat.mjs`: send → live delivery, history paging, offline messages (Node 22+)
 - `node scripts/smoke-presence.mjs`: online/offline across tabs, logout, members endpoint; `SMOKE_AFK=1` also waits ~65 s for AFK (Node 22+)
 
 ## Develop

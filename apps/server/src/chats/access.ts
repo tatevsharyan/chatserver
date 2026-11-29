@@ -1,36 +1,134 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chats, type ChatRow, type UserRow } from '../db/schema.js';
+import {
+  chatMembers,
+  chats,
+  roomBans,
+  roomInvites,
+  type ChatRow,
+  type MemberRole,
+  type UserRow,
+} from '../db/schema.js';
 import { HttpError } from '../http/errors.js';
-import { GLOBAL_CHAT_ID } from './global.js';
 
 /*
  * Every chat permission check goes through these helpers (CLAUDE.md, DESIGN.md §8).
- * Step 4: only the global chat exists, and anyone signed in may read and post.
- * Step 6 adds membership and room bans; step 10 adds the DM rules (R4, R5).
- * A chat the user can't access is reported as not found, so ids don't leak.
+ * A chat the user can't see is reported as not found, so ids of private rooms
+ * don't leak. Step 8 adds the admin actions; step 10 adds the DM rules (R4, R5).
  */
 
 const notFound = () => new HttpError(404, 'chat_not_found', 'Chat not found');
 
-async function loadChat(db: Db, chatId: string): Promise<ChatRow> {
+export interface ChatAccess {
+  chat: ChatRow;
+  role: MemberRole;
+}
+
+async function loadChat(db: Db, chatId: string): Promise<ChatRow | undefined> {
   const [chat] = await db.select().from(chats).where(eq(chats.id, chatId)).limit(1);
-  if (!chat) throw notFound();
   return chat;
 }
 
-export async function assertCanReadChat(db: Db, _user: UserRow, chatId: string): Promise<ChatRow> {
+export async function roleIn(db: Db, chatId: string, userId: string): Promise<MemberRole | null> {
+  const [row] = await db
+    .select({ role: chatMembers.role })
+    .from(chatMembers)
+    .where(and(eq(chatMembers.chatId, chatId), eq(chatMembers.userId, userId)))
+    .limit(1);
+  return row?.role ?? null;
+}
+
+async function exists(
+  db: Db,
+  table: typeof roomBans | typeof roomInvites,
+  chatId: string,
+  userId: string,
+) {
+  const [row] = await db
+    .select({ chatId: table.chatId })
+    .from(table)
+    .where(and(eq(table.chatId, chatId), eq(table.userId, userId)))
+    .limit(1);
+  return !!row;
+}
+
+export const isBannedFromRoom = (db: Db, chatId: string, userId: string) =>
+  exists(db, roomBans, chatId, userId);
+export const isInvitedToRoom = (db: Db, chatId: string, userId: string) =>
+  exists(db, roomInvites, chatId, userId);
+
+/** Read history and the member list: members only (§8). */
+export async function assertCanReadChat(
+  db: Db,
+  user: UserRow,
+  chatId: string,
+): Promise<ChatAccess> {
   const chat = await loadChat(db, chatId);
-  if (chat.id !== GLOBAL_CHAT_ID) throw notFound();
-  return chat;
+  if (!chat) throw notFound();
+  const role = await roleIn(db, chat.id, user.id);
+  if (!role) throw notFound();
+  return { chat, role };
 }
 
-export async function assertCanPostInChat(db: Db, user: UserRow, chatId: string): Promise<ChatRow> {
-  // Same as read for now; DM freeze (R5) and bans (R7) will differ.
+export async function assertCanPostInChat(
+  db: Db,
+  user: UserRow,
+  chatId: string,
+): Promise<ChatAccess> {
+  // Same as read for rooms; the DM freeze (R5) will differ in step 10.
   return assertCanReadChat(db, user, chatId);
 }
 
-/** Chats shown in the user's sidebar. */
-export async function listReadableChats(db: Db, _user: UserRow): Promise<ChatRow[]> {
-  return db.select().from(chats).where(eq(chats.id, GLOBAL_CHAT_ID));
+/**
+ * Join a room. Public: anyone not banned (R7). Private: only with a pending
+ * invitation; without one the room is reported as not found.
+ * Returns `alreadyMember` instead of failing so joining twice is harmless.
+ */
+export async function assertCanJoinRoom(
+  db: Db,
+  user: UserRow,
+  chatId: string,
+): Promise<{ chat: ChatRow; alreadyMember: boolean }> {
+  const chat = await loadChat(db, chatId);
+  if (!chat || chat.kind !== 'room') throw notFound();
+  if (await roleIn(db, chat.id, user.id)) return { chat, alreadyMember: true };
+
+  const invited = chat.visibility === 'private' && (await isInvitedToRoom(db, chat.id, user.id));
+  if (chat.visibility === 'private' && !invited) throw notFound();
+  if (await isBannedFromRoom(db, chat.id, user.id)) {
+    throw new HttpError(403, 'banned_from_room', 'You are banned from this room');
+  }
+  return { chat, alreadyMember: false };
+}
+
+/** Any member may leave, except the owner (R6: they can only delete the room). */
+export async function assertCanLeaveRoom(
+  db: Db,
+  user: UserRow,
+  chatId: string,
+): Promise<ChatAccess> {
+  const access = await assertCanReadChat(db, user, chatId);
+  if (access.chat.kind !== 'room') throw notFound();
+  if (access.role === 'owner') {
+    throw new HttpError(
+      403,
+      'owner_cannot_leave',
+      'The owner cannot leave; delete the room instead',
+    );
+  }
+  return access;
+}
+
+/** Invite to a private room: any member (§8, Q4). Public rooms need no invitation. */
+export async function assertCanInviteToRoom(
+  db: Db,
+  user: UserRow,
+  chatId: string,
+): Promise<ChatAccess> {
+  const access = await assertCanReadChat(db, user, chatId);
+  if (access.chat.kind !== 'room') throw notFound();
+  if (access.chat.visibility !== 'private') {
+    throw new HttpError(400, 'room_is_public', 'Public rooms need no invitation');
+  }
+  return access;
 }

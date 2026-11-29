@@ -7,6 +7,7 @@ import {
   index,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -81,6 +82,67 @@ export const chats = pgTable(
 );
 
 export type ChatRow = typeof chats.$inferSelect;
+
+export const memberRole = pgEnum('member_role', ['owner', 'admin', 'member']);
+
+/** Who is in a chat. Read, post, fan-out and presence all follow this table. */
+export const chatMembers = pgTable(
+  'chat_members',
+  {
+    chatId: uuid('chat_id')
+      .notNull()
+      .references(() => chats.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: memberRole('role').notNull(),
+    // Unread counts (step 11). No FK: the message may be deleted.
+    lastReadMessageId: bigint('last_read_message_id', { mode: 'number' }),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.chatId, t.userId] }),
+    index('chat_members_user_id_idx').on(t.userId),
+  ],
+);
+
+export type ChatMemberRow = typeof chatMembers.$inferSelect;
+export type MemberRole = ChatMemberRow['role'];
+
+/** Pending invitations to private rooms. Accepting = joining, which deletes the row. */
+export const roomInvites = pgTable(
+  'room_invites',
+  {
+    chatId: uuid('chat_id')
+      .notNull()
+      .references(() => chats.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    invitedBy: uuid('invited_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.chatId, t.userId] }),
+    index('room_invites_user_id_idx').on(t.userId),
+  ],
+);
+
+/** R7: a banned user can't (re)join. Managed in step 8; checked on join from step 6. */
+export const roomBans = pgTable(
+  'room_bans',
+  {
+    chatId: uuid('chat_id')
+      .notNull()
+      .references(() => chats.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    bannedBy: uuid('banned_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.chatId, t.userId] })],
+);
 
 export const messages = pgTable(
   'messages',

@@ -309,7 +309,11 @@ Only start if Stage 2 + attachments are solid. Treat it as integration:
 - **Q4** Can any member invite to a private room? §2.4.9 says “users may invite”. _Default here: yes, any member._
 - **Q5** On account deletion, what happens to that user's messages in other people's rooms and to DM history? Spec only requires owned rooms to go. _Default here: keep messages, show author as “deleted user”._
 - **Q6** Password reset delivery — Mailpit in compose (default) vs. logging the link to the console.
-- **Presence audience (Stage 1, decided Nov 29):** while only the global chat exists, every presence change goes to every socket, and `GET /chats/:id/members` lists all users with their status. From step 6/10 it narrows to friends + room co-members (§6).
+- **Presence audience (decided Nov 29, narrowed Nov 30):** a presence change goes to everyone who shares a chat with the user (room co-members; friends join in step 10). `GET /chats/:id/members` lists members with role and status.
+- **Global chat (decided Nov 30):** the Stage 1 global chat was removed in step 6 (migration 0003 deletes it and its messages). Users start with no rooms and use the catalog or create one.
+- **Room names (decided Nov 30):** 3–32 characters, letters/digits/`_`/`-`, unique regardless of case. Description is optional, up to 500 characters.
+- **Invitations (decided Nov 30):** only for private rooms. The invitee sees them in `GET /invites`, accepts with `POST /rooms/:id/join` (which deletes the invitation) and declines with `DELETE /invites/:id`. Leaving a private room needs a new invitation to come back. Banned users can't be invited (R7).
+- **Non-members:** reading, posting and the member list return 404 for non-members, so private room ids don't leak.
 - **Submission host:** requirements §7 ask for a public GitHub repo; we decided (Nov 28) to use the corporate GitLab instead. *Confirm with the organisers that a GitLab link is accepted, and that reviewers can access it.*
 - **Submission deadline time on Mon Nov 30:** _[fill in from the organisers]_
 

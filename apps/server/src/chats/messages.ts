@@ -1,7 +1,7 @@
-import type { ChatSummary, Message } from '@chat/shared';
+import type { Message } from '@chat/shared';
 import { and, desc, eq, lt } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { messages, users, type ChatRow, type MessageRow } from '../db/schema.js';
+import { messages, users, type MessageRow } from '../db/schema.js';
 
 type Author = { id: string; username: string } | null;
 
@@ -14,16 +14,6 @@ export function toMessage(row: MessageRow, author: Author): Message {
     replyToId: row.replyToId,
     editedAt: row.editedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
-  };
-}
-
-export function toChatSummary(chat: ChatRow): ChatSummary {
-  return {
-    id: chat.id,
-    kind: chat.kind,
-    name: chat.name,
-    description: chat.description,
-    visibility: chat.visibility,
   };
 }
 

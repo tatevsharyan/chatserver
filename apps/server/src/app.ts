@@ -6,12 +6,14 @@ import type { HealthResponse } from '@chat/shared';
 import { registerAuth } from './auth/hooks.js';
 import type { Config } from './config.js';
 import type { Db } from './db/client.js';
+import { presenceAudience } from './chats/rooms.js';
 import { registerErrorHandler } from './http/errors.js';
 import { PresenceTracker } from './realtime/presence.js';
 import { ConnectionRegistry } from './realtime/registry.js';
 import { registerRealtime } from './realtime/ws.js';
 import { authRoutes } from './routes/auth.js';
 import { chatRoutes } from './routes/chats.js';
+import { roomRoutes } from './routes/rooms.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -39,11 +41,17 @@ export async function buildApp({ db, config, logger = true }: AppDeps): Promise<
   await registerAuth(app, db, config);
 
   const registry = new ConnectionRegistry();
-  // Stage 1: everyone signed in shares the global chat, so every presence
-  // change goes to every socket. Step 6/10: only friends and room co-members.
-  const presence = new PresenceTracker(registry, (userId, status) =>
-    registry.broadcast({ type: 'presence', userId, status }),
-  );
+  // Presence goes to everyone who shares a chat with the user (§6). The
+  // audience lookup is async, so send the status as it is *then*: a quick
+  // online → offline can't arrive out of order and leave a stale dot.
+  const presence: PresenceTracker = new PresenceTracker(registry, (userId) => {
+    presenceAudience(db, userId)
+      .then((audience) => {
+        const event = { type: 'presence', userId, status: presence.statusOf(userId) } as const;
+        for (const id of audience) registry.sendToUser(id, event);
+      })
+      .catch((err: unknown) => app.log.error({ err, userId }, 'presence fan-out failed'));
+  });
   app.decorate('realtime', registry);
   app.decorate('presence', presence);
   await registerRealtime(app, registry, presence, config);
@@ -55,6 +63,7 @@ export async function buildApp({ db, config, logger = true }: AppDeps): Promise<
 
   authRoutes(app, db, config, registry);
   chatRoutes(app, db, registry, presence);
+  roomRoutes(app, db, registry);
 
   // Built web app (apps/web → apps/server/public). Absent in dev and tests.
   if (existsSync(config.PUBLIC_DIR)) {

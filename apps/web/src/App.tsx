@@ -4,6 +4,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api } from './api';
 import { ChatView } from './ChatView';
 import { MembersPanel } from './MembersPanel';
+import { RoomActions } from './RoomActions';
+import { Sidebar } from './Sidebar';
 import { addMessage } from './messages';
 import { applyPresence, trackActivity } from './presence';
 import { RealtimeClient, type RealtimeStatus } from './ws';
@@ -12,7 +14,7 @@ export function App() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
 
   return (
-    <main style={{ fontFamily: 'system-ui, sans-serif', padding: 24, maxWidth: 1000 }}>
+    <main style={{ fontFamily: 'system-ui, sans-serif', padding: 24, maxWidth: 1200 }}>
       {me.isPending ? (
         <p>Loading…</p>
       ) : me.data ? (
@@ -36,10 +38,15 @@ function SignedIn({ user }: { user: PublicUser }) {
     onSuccess: () => {
       qc.removeQueries({ queryKey: ['messages'] });
       qc.removeQueries({ queryKey: ['chats'] });
+      qc.removeQueries({ queryKey: ['members'] });
+      qc.removeQueries({ queryKey: ['catalog'] });
+      qc.removeQueries({ queryKey: ['invites'] });
       qc.setQueryData(['me'], null);
     },
   });
-  const chat = chats.data?.[0];
+  const [selectedId, setSelectedId] = useState<string>();
+  // Falls back to the first room when the selected one is gone (left, or not loaded yet).
+  const chat = chats.data?.find((c) => c.id === selectedId) ?? chats.data?.[0];
 
   return (
     <>
@@ -54,14 +61,22 @@ function SignedIn({ user }: { user: PublicUser }) {
         </button>
       </header>
       {chats.isError && <p style={{ color: 'crimson' }}>Could not load chats.</p>}
-      {chat && (
-        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <ChatView chat={chat} myUserId={user.id} />
-          </div>
-          <MembersPanel chatId={chat.id} myUserId={user.id} />
+      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+        <Sidebar chats={chats.data ?? []} selectedId={chat?.id} onSelect={setSelectedId} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          {chat ? (
+            <ChatView
+              key={chat.id}
+              chat={chat}
+              myUserId={user.id}
+              actions={<RoomActions chat={chat} />}
+            />
+          ) : (
+            chats.data && <p style={{ color: '#777' }}>Pick a room on the left, or create one.</p>
+          )}
         </div>
-      )}
+        {chat && <MembersPanel chatId={chat.id} myUserId={user.id} />}
+      </div>
     </>
   );
 }
@@ -78,13 +93,26 @@ function useRealtime(): RealtimeStatus {
         if (s !== 'open') return;
         // Presence is only pushed on change, so take a fresh snapshot on every open.
         void qc.invalidateQueries({ queryKey: ['members'] });
-        // Reconnected: messages may have been missed while offline, so reload.
-        if (wasOpen) void qc.invalidateQueries({ queryKey: ['messages'] });
+        // Reconnected: events may have been missed while offline, so reload.
+        if (wasOpen) {
+          for (const key of ['messages', 'chats', 'invites', 'catalog']) {
+            void qc.invalidateQueries({ queryKey: [key] });
+          }
+        }
         wasOpen = true;
       },
       onEvent: (event) => {
         if (event.type === 'message.new') addMessage(qc, event.message);
         else if (event.type === 'presence') applyPresence(qc, event.userId, event.status);
+        else if (event.type === 'membership') {
+          // Someone joined/left one of my rooms, or I was invited: refresh the lists.
+          void qc.invalidateQueries({ queryKey: ['chats'] });
+          void qc.invalidateQueries({ queryKey: ['members', event.chatId] });
+          // History may have moved on while I was out of the room.
+          void qc.invalidateQueries({ queryKey: ['messages', event.chatId] });
+          void qc.invalidateQueries({ queryKey: ['catalog'] });
+          void qc.invalidateQueries({ queryKey: ['invites'] });
+        }
       },
       // Signed out from another place: re-check who we are.
       onSessionEnded: () => void qc.invalidateQueries({ queryKey: ['me'] }),

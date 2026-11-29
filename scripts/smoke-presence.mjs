@@ -9,7 +9,7 @@
 
 import { check, connect, newUser, request, run, sleep } from './lib/smoke.mjs';
 
-const GLOBAL_CHAT_ID = '00000000-0000-4000-8000-000000000001';
+let roomId;
 
 /** Next presence event about `userId`, skipping everything else. */
 async function nextPresence(tab, userId, ms) {
@@ -29,7 +29,7 @@ async function signUp(prefix) {
 }
 
 async function statusVia(sid, userId) {
-  const res = await request('GET', `/chats/${GLOBAL_CHAT_ID}/members`, { sid });
+  const res = await request('GET', `/chats/${roomId}/members`, { sid });
   return res.json?.members?.find((m) => m.user.id === userId)?.status;
 }
 
@@ -42,6 +42,13 @@ async function openTab(user) {
 await run('Presence (step 5)', async () => {
   const alice = await signUp('smoke_pa');
   const bob = await signUp('smoke_pb');
+  const room = await request('POST', '/rooms', {
+    sid: alice.sid,
+    body: { name: `smoke_${alice.username.slice(-8)}`, visibility: 'public' },
+  });
+  roomId = room.json?.chat?.id;
+  const joined = await request('POST', `/rooms/${roomId}/join`, { sid: bob.sid });
+  check('alice and bob share a room', room.status === 201 && joined.status === 200);
 
   console.log('Members endpoint');
   check(

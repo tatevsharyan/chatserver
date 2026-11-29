@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Smoke test for Stage 1, step 4 (global chat: send → persist → fan-out; history).
+// Smoke test for step 4 (send → persist → fan-out; history), run in a fresh public room.
 // Needs Node 22+ (built-in fetch and WebSocket); no npm install.
 //
 //   docker compose up --build -d
@@ -25,7 +25,7 @@ async function waitForMessage(tab, id) {
   }
 }
 
-await run('Global chat (step 4)', async () => {
+await run('Chat messaging (step 4)', async () => {
   const alice = newUser('smoke_alice');
   const bob = newUser('smoke_bob');
   console.log(`test users: ${alice.username}, ${bob.username}`);
@@ -33,10 +33,16 @@ await run('Global chat (step 4)', async () => {
   console.log('Setup');
   const aliceSid = await signUp(alice);
   let bobSid = await signUp(bob);
-  const chats = await request('GET', '/chats', { sid: aliceSid });
-  const chat = chats.json?.chats?.find((c) => c.name === 'global');
-  check('GET /chats lists the global chat', chats.status === 200 && !!chat);
-  if (!chat) throw new Error('no global chat');
+  const roomName = `smoke_${Math.random().toString(36).slice(2, 10)}`;
+  const created = await request('POST', '/rooms', {
+    sid: aliceSid,
+    body: { name: roomName, visibility: 'public' },
+  });
+  check('alice creates a public room → 201', created.status === 201, `got ${created.status}`);
+  const chat = created.json?.chat;
+  if (!chat) throw new Error('no room');
+  const joined = await request('POST', `/rooms/${chat.id}/join`, { sid: bobSid });
+  check('bob joins it → 200', joined.status === 200, `got ${joined.status}`);
   const messagesUrl = `/chats/${chat.id}/messages`;
 
   const aliceTab = await connect({ sid: aliceSid });

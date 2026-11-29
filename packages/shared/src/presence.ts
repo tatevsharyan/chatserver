@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MemberRole } from './rooms.js';
 
 /** DESIGN.md §6, rule R3. */
 export const PresenceStatus = z.enum(['online', 'afk', 'offline']);
@@ -11,6 +12,7 @@ export const ACTIVITY_THROTTLE_MS = 10_000;
 
 export const ChatMember = z.object({
   user: z.object({ id: z.string().uuid(), username: z.string() }),
+  role: MemberRole,
   status: PresenceStatus,
 });
 export type ChatMember = z.infer<typeof ChatMember>;

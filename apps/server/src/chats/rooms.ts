@@ -1,0 +1,212 @@
+import type { ChatMember, ChatSummary, Invitation, RoomCatalogEntry } from '@chat/shared';
+import type { CreateRoomRequest } from '@chat/shared';
+import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import type { z } from 'zod';
+import type { Db } from '../db/client.js';
+import { uniqueViolation } from '../db/errors.js';
+import {
+  chatMembers,
+  chats,
+  roomInvites,
+  users,
+  type ChatRow,
+  type MemberRole,
+  type UserRow,
+} from '../db/schema.js';
+import { HttpError } from '../http/errors.js';
+import type { PresenceTracker } from '../realtime/presence.js';
+
+const CATALOG_LIMIT = 50;
+
+export function toChatSummary(chat: ChatRow, role: MemberRole): ChatSummary {
+  return {
+    id: chat.id,
+    kind: chat.kind,
+    name: chat.name,
+    description: chat.description,
+    visibility: chat.visibility,
+    role,
+  };
+}
+
+/** The caller's rooms (and, from step 10, DMs), by name. */
+export async function listMyChats(db: Db, userId: string): Promise<ChatSummary[]> {
+  const rows = await db
+    .select({ chat: chats, role: chatMembers.role })
+    .from(chatMembers)
+    .innerJoin(chats, eq(chats.id, chatMembers.chatId))
+    .where(eq(chatMembers.userId, userId))
+    .orderBy(asc(sql`lower(${chats.name})`));
+  return rows.map((r) => toChatSummary(r.chat, r.role));
+}
+
+export async function createRoom(
+  db: Db,
+  owner: UserRow,
+  input: z.output<typeof CreateRoomRequest>,
+): Promise<ChatSummary> {
+  try {
+    return await db.transaction(async (tx) => {
+      const [chat] = await tx
+        .insert(chats)
+        .values({
+          kind: 'room',
+          name: input.name,
+          description: input.description,
+          visibility: input.visibility,
+          ownerId: owner.id,
+        })
+        .returning();
+      await tx.insert(chatMembers).values({ chatId: chat!.id, userId: owner.id, role: 'owner' });
+      return toChatSummary(chat!, 'owner');
+    });
+  } catch (err) {
+    if (uniqueViolation(err) === null) throw err;
+    throw new HttpError(409, 'room_name_taken', 'A room with this name already exists');
+  }
+}
+
+/** LIKE pattern for a literal substring. */
+const containing = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+/** Public rooms matching `q` in name or description, most members first. */
+export async function searchPublicRooms(
+  db: Db,
+  userId: string,
+  q: string | undefined,
+): Promise<RoomCatalogEntry[]> {
+  const memberCount = sql<number>`(select count(*)::int from ${chatMembers} where ${chatMembers.chatId} = ${chats.id})`;
+  const joined = sql<boolean>`exists(select 1 from ${chatMembers} where ${chatMembers.chatId} = ${chats.id} and ${chatMembers.userId} = ${userId})`;
+  const filters = [eq(chats.kind, 'room'), eq(chats.visibility, 'public')];
+  if (q) {
+    filters.push(or(ilike(chats.name, containing(q)), ilike(chats.description, containing(q)))!);
+  }
+  const rows = await db
+    .select({
+      id: chats.id,
+      name: chats.name,
+      description: chats.description,
+      memberCount,
+      joined,
+    })
+    .from(chats)
+    .where(and(...filters))
+    .orderBy(desc(memberCount), asc(sql`lower(${chats.name})`))
+    .limit(CATALOG_LIMIT);
+  return rows.map((r) => ({ ...r, name: r.name ?? '' }));
+}
+
+/** Adds the user as a plain member and consumes any invitation. */
+export async function joinRoom(db: Db, chat: ChatRow, userId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(roomInvites)
+      .where(and(eq(roomInvites.chatId, chat.id), eq(roomInvites.userId, userId)));
+    await tx
+      .insert(chatMembers)
+      .values({ chatId: chat.id, userId, role: 'member' })
+      .onConflictDoNothing();
+  });
+}
+
+export async function leaveRoom(db: Db, chatId: string, userId: string): Promise<void> {
+  await db
+    .delete(chatMembers)
+    .where(and(eq(chatMembers.chatId, chatId), eq(chatMembers.userId, userId)));
+}
+
+export async function findUserByUsername(db: Db, username: string): Promise<UserRow | undefined> {
+  const [user] = await db
+    .select()
+    .from(users)
+    .where(sql`lower(${users.username}) = lower(${username})`)
+    .limit(1);
+  return user;
+}
+
+/** Creates (or keeps) an invitation. Returns false if one was already pending. */
+export async function createInvite(
+  db: Db,
+  chatId: string,
+  userId: string,
+  invitedBy: string,
+): Promise<boolean> {
+  const rows = await db
+    .insert(roomInvites)
+    .values({ chatId, userId, invitedBy })
+    .onConflictDoNothing()
+    .returning({ chatId: roomInvites.chatId });
+  return rows.length > 0;
+}
+
+export async function listInvitations(db: Db, userId: string): Promise<Invitation[]> {
+  const inviter = alias(users, 'inviter');
+  const rows = await db
+    .select({
+      chat: chats,
+      invite: roomInvites,
+      inviterId: inviter.id,
+      inviterName: inviter.username,
+    })
+    .from(roomInvites)
+    .innerJoin(chats, eq(chats.id, roomInvites.chatId))
+    .leftJoin(inviter, eq(inviter.id, roomInvites.invitedBy))
+    .where(eq(roomInvites.userId, userId))
+    .orderBy(desc(roomInvites.createdAt));
+  return rows.map((r) => ({
+    room: { id: r.chat.id, name: r.chat.name ?? '', description: r.chat.description },
+    invitedBy: r.inviterId && r.inviterName ? { id: r.inviterId, username: r.inviterName } : null,
+    createdAt: r.invite.createdAt.toISOString(),
+  }));
+}
+
+/** Returns false if there was no such invitation. */
+export async function deleteInvite(db: Db, chatId: string, userId: string): Promise<boolean> {
+  const rows = await db
+    .delete(roomInvites)
+    .where(and(eq(roomInvites.chatId, chatId), eq(roomInvites.userId, userId)))
+    .returning({ chatId: roomInvites.chatId });
+  return rows.length > 0;
+}
+
+export async function memberIdsOf(db: Db, chatId: string): Promise<string[]> {
+  const rows = await db
+    .select({ userId: chatMembers.userId })
+    .from(chatMembers)
+    .where(eq(chatMembers.chatId, chatId));
+  return rows.map((r) => r.userId);
+}
+
+/** Members with role and live presence, by name. */
+export async function listMembers(
+  db: Db,
+  chatId: string,
+  presence: PresenceTracker,
+): Promise<ChatMember[]> {
+  const rows = await db
+    .select({ id: users.id, username: users.username, role: chatMembers.role })
+    .from(chatMembers)
+    .innerJoin(users, eq(users.id, chatMembers.userId))
+    .where(eq(chatMembers.chatId, chatId))
+    .orderBy(asc(sql`lower(${users.username})`));
+  return rows.map(({ role, ...user }) => ({ user, role, status: presence.statusOf(user.id) }));
+}
+
+/**
+ * Everyone who should see this user's presence: members of any chat they
+ * share (friends join the audience in step 10). Includes the user.
+ */
+export async function presenceAudience(db: Db, userId: string): Promise<string[]> {
+  const mine = db
+    .select({ chatId: chatMembers.chatId })
+    .from(chatMembers)
+    .where(eq(chatMembers.userId, userId));
+  const rows = await db
+    .selectDistinct({ userId: chatMembers.userId })
+    .from(chatMembers)
+    .where(sql`${chatMembers.chatId} in ${mine}`);
+  const ids = new Set(rows.map((r) => r.userId));
+  ids.add(userId);
+  return [...ids];
+}

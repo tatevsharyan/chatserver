@@ -1,9 +1,16 @@
 import { PRESENCE_AFK_AFTER_MS, WsCloseCode, type ChatMembersResponse } from '@chat/shared';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GLOBAL_CHAT_ID } from '../src/chats/global.js';
 import { computeStatus } from '../src/realtime/presence.js';
 import { heartbeat } from '../src/realtime/ws.js';
-import { createTestApp, resetDb, type TestContext } from './helpers.js';
+import {
+  createRoomAs,
+  createTestApp,
+  joinRoomAs,
+  registerUser,
+  resetDb,
+  type TestContext,
+  type TestUser,
+} from './helpers.js';
 import { closeAllSockets, openReadySocket } from './ws-client.js';
 
 let ctx: TestContext;
@@ -21,18 +28,19 @@ afterEach(async () => {
   await closeAllSockets(ctx.app);
 });
 
-async function register(username: string): Promise<{ id: string; sid: string }> {
-  const res = await ctx.app.inject({
-    method: 'POST',
-    url: '/auth/register',
-    payload: { email: `${username}@example.com`, username, password: 'correct-horse' },
-  });
-  expect(res.statusCode).toBe(201);
-  return { id: res.json().user.id, sid: res.cookies.find((c) => c.name === 'sid')!.value };
+let roomId: string;
+
+/** alice and bob, both in alice's room #shared, so they see each other's presence. */
+async function pair(): Promise<{ alice: TestUser; bob: TestUser }> {
+  const alice = await registerUser(ctx.app, 'alice');
+  const bob = await registerUser(ctx.app, 'bob');
+  roomId = await createRoomAs(ctx.app, alice, 'shared');
+  expect((await joinRoomAs(ctx.app, bob, roomId)).statusCode).toBe(200);
+  return { alice, bob };
 }
 
 /** Opens a tab and consumes hello plus the presence event its own arrival may cause. */
-async function openTab(user: { id: string; sid: string }, expectOwnOnline: boolean) {
+async function openTab(user: TestUser, expectOwnOnline: boolean) {
   const tab = await openReadySocket(ctx.app, user.sid, { presence: true });
   if (expectOwnOnline) {
     expect(await tab.next()).toEqual({ type: 'presence', userId: user.id, status: 'online' });
@@ -60,8 +68,7 @@ describe('computeStatus (R3)', () => {
 
 describe('presence over WebSocket', () => {
   it('announces a user coming online and going offline across tabs', async () => {
-    const alice = await register('alice');
-    const bob = await register('bob');
+    const { alice, bob } = await pair();
     const watcher = await openTab(bob, true);
 
     const tab1 = await openTab(alice, true);
@@ -83,8 +90,7 @@ describe('presence over WebSocket', () => {
   });
 
   it('goes AFK only when every tab is idle, and back online on activity', async () => {
-    const alice = await register('alice');
-    const bob = await register('bob');
+    const { alice, bob } = await pair();
     const watcher = await openTab(bob, true);
     const tab1 = await openTab(alice, true);
     await openTab(alice, false);
@@ -110,8 +116,7 @@ describe('presence over WebSocket', () => {
   });
 
   it('logout takes the user offline right away (sockets of that session only)', async () => {
-    const alice = await register('alice');
-    const bob = await register('bob');
+    const { alice, bob } = await pair();
     const watcher = await openTab(bob, true);
     const tab = await openTab(alice, true);
     expect((await watcher.next()).type).toBe('presence');
@@ -126,9 +131,16 @@ describe('presence over WebSocket', () => {
     expect((await tab.closed).code).toBe(WsCloseCode.SessionEnded);
   });
 
+  it('is not sent to users who share no chat', async () => {
+    const { alice } = await pair();
+    const carol = await registerUser(ctx.app, 'carol');
+    const stranger = await openTab(carol, true);
+    await openTab(alice, true);
+    await stranger.expectSilence();
+  });
+
   it('heartbeat keeps answering tabs and drops tabs that missed a pong', async () => {
-    const alice = await register('alice');
-    const bob = await register('bob');
+    const { alice, bob } = await pair();
     const watcher = await openTab(bob, true);
     await openTab(alice, true);
     expect((await watcher.next()).type).toBe('presence');
@@ -148,35 +160,39 @@ describe('presence over WebSocket', () => {
 });
 
 describe('GET /chats/:id/members', () => {
-  it('lists every user of the global chat with their presence', async () => {
-    const alice = await register('alice');
-    const bob = await register('bob');
+  it('lists the members with role and presence', async () => {
+    const { alice, bob } = await pair();
+    await registerUser(ctx.app, 'carol'); // not a member
     await openTab(alice, true);
 
     const res = await ctx.app.inject({
       method: 'GET',
-      url: `/chats/${GLOBAL_CHAT_ID}/members`,
+      url: `/chats/${roomId}/members`,
       cookies: { sid: bob.sid },
     });
     expect(res.statusCode).toBe(200);
     expect(res.json<ChatMembersResponse>().members).toEqual([
-      { user: { id: alice.id, username: 'alice' }, status: 'online' },
-      { user: { id: bob.id, username: 'bob' }, status: 'offline' },
+      { user: { id: alice.id, username: 'alice' }, role: 'owner', status: 'online' },
+      { user: { id: bob.id, username: 'bob' }, role: 'member', status: 'offline' },
     ]);
   });
 
   it('requires a session', async () => {
-    const res = await ctx.app.inject({ method: 'GET', url: `/chats/${GLOBAL_CHAT_ID}/members` });
+    await pair();
+    const res = await ctx.app.inject({ method: 'GET', url: `/chats/${roomId}/members` });
     expect(res.statusCode).toBe(401);
   });
 
-  it('hides chats the user cannot read', async () => {
-    const alice = await register('alice');
-    const res = await ctx.app.inject({
-      method: 'GET',
-      url: '/chats/11111111-1111-4111-8111-111111111111/members',
-      cookies: { sid: alice.sid },
-    });
-    expect(res.statusCode).toBe(404);
+  it('is hidden from non-members and for unknown chats', async () => {
+    await pair();
+    const carol = await registerUser(ctx.app, 'carol');
+    for (const id of [roomId, '11111111-1111-4111-8111-111111111111']) {
+      const res = await ctx.app.inject({
+        method: 'GET',
+        url: `/chats/${id}/members`,
+        cookies: { sid: carol.sid },
+      });
+      expect(res.statusCode).toBe(404);
+    }
   });
 });

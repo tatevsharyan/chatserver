@@ -12,19 +12,13 @@ import {
 import { toPublicUser } from '../auth/users.js';
 import type { Config } from '../config.js';
 import type { Db } from '../db/client.js';
+import { uniqueViolation } from '../db/errors.js';
 import { users } from '../db/schema.js';
 import { HttpError, parse } from '../http/errors.js';
 import type { ConnectionRegistry } from '../realtime/registry.js';
 
 const EMAIL_TAKEN = () => new HttpError(409, 'email_taken', 'Email is already registered');
 const USERNAME_TAKEN = () => new HttpError(409, 'username_taken', 'Username is already taken');
-
-/** Postgres unique_violation, possibly wrapped by the driver/ORM. */
-function uniqueViolation(err: unknown): string | null {
-  const e = err as { code?: string; constraint?: string; cause?: unknown };
-  if (e?.code === '23505') return e.constraint ?? '';
-  return e?.cause ? uniqueViolation(e.cause) : null;
-}
 
 const clientInfo = (request: FastifyRequest) => ({
   userAgent: request.headers['user-agent'] ?? null,

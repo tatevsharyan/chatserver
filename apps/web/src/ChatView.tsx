@@ -1,6 +1,13 @@
 import { MESSAGE_MAX_BYTES, utf8Length, type ChatSummary, type Message } from '@chat/shared';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { api } from './api';
 import { addMessage, flatten, messagesKey } from './messages';
 
@@ -9,7 +16,16 @@ const BOTTOM_SLACK_PX = 40;
 /** Start loading the previous page this close to the top. */
 const TOP_LOAD_PX = 150;
 
-export function ChatView({ chat, myUserId }: { chat: ChatSummary; myUserId: string }) {
+export function ChatView({
+  chat,
+  myUserId,
+  actions,
+}: {
+  chat: ChatSummary;
+  myUserId: string;
+  /** Shown at the right of the header. */
+  actions?: ReactNode;
+}) {
   const history = useInfiniteQuery({
     queryKey: messagesKey(chat.id),
     queryFn: ({ pageParam }) => api.history(chat.id, pageParam),
@@ -66,7 +82,10 @@ export function ChatView({ chat, myUserId }: { chat: ChatSummary; myUserId: stri
   return (
     <section style={styles.chat}>
       <header style={styles.header}>
-        <strong>#{chat.name}</strong> <span style={styles.muted}>{chat.description}</span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <strong>#{chat.name}</strong> <span style={styles.muted}>{chat.description}</span>
+        </div>
+        {actions}
       </header>
 
       <div ref={scroller} onScroll={onScroll} style={styles.scroller}>
@@ -166,7 +185,13 @@ const styles = {
     border: '1px solid #ccc',
     borderRadius: 6,
   },
-  header: { padding: '8px 12px', borderBottom: '1px solid #ddd' },
+  header: {
+    display: 'flex',
+    gap: 8,
+    alignItems: 'center',
+    padding: '8px 12px',
+    borderBottom: '1px solid #ddd',
+  },
   scroller: { flex: 1, overflowY: 'auto', padding: '8px 12px' },
   message: { padding: '4px 0' },
   body: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },

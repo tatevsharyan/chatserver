@@ -33,6 +33,17 @@ export const ServerEvent = z.discriminatedUnion('type', [
     userId: z.string().uuid(),
     status: PresenceStatus,
   }),
+  /**
+   * Chat membership changed. Sent to the chat's members and to the user
+   * concerned; clients refetch their chat list / member list / invitations.
+   * `invited` goes only to the invitee.
+   */
+  z.object({
+    type: z.literal('membership'),
+    chatId: z.string().uuid(),
+    userId: z.string().uuid(),
+    change: z.enum(['joined', 'left', 'invited', 'invite_declined']),
+  }),
   /** A client event was rejected. The connection stays open. */
   z.object({ type: z.literal('error'), error: z.string(), message: z.string().optional() }),
 ]);

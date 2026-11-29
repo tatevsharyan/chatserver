@@ -3,6 +3,10 @@ import {
   AuthResponse,
   ChatListResponse,
   ChatMembersResponse,
+  ChatResponse,
+  InvitationsResponse,
+  RoomCatalogResponse,
+  type CreateRoomRequest,
   HistoryResponse,
   SendMessageResponse,
   type LoginRequest,
@@ -50,6 +54,21 @@ export const api = {
   logout: () => request('POST', '/auth/logout', () => undefined),
 
   chats: () => request('GET', '/chats', (d) => ChatListResponse.parse(d).chats),
+  createRoom: (body: CreateRoomRequest) =>
+    request('POST', '/rooms', (d) => ChatResponse.parse(d).chat, body),
+  catalog: (q: string) =>
+    request(
+      'GET',
+      `/rooms/public${q ? `?q=${encodeURIComponent(q)}` : ''}`,
+      (d) => RoomCatalogResponse.parse(d).rooms,
+    ),
+  join: (chatId: string) =>
+    request('POST', `/rooms/${chatId}/join`, (d) => ChatResponse.parse(d).chat),
+  leave: (chatId: string) => request('POST', `/rooms/${chatId}/leave`, () => undefined),
+  invite: (chatId: string, username: string) =>
+    request('POST', `/rooms/${chatId}/invites`, () => undefined, { username }),
+  invitations: () => request('GET', '/invites', (d) => InvitationsResponse.parse(d).invitations),
+  declineInvite: (chatId: string) => request('DELETE', `/invites/${chatId}`, () => undefined),
   members: (chatId: string) =>
     request('GET', `/chats/${chatId}/members`, (d) => ChatMembersResponse.parse(d).members),
   /** Newest first; pass the oldest id you have as `before` for the previous page. */
