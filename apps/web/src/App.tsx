@@ -1,147 +1,178 @@
-import type { ChatSummary, PublicUser } from '@chat/shared';
+import type { PublicUser } from '@chat/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from './api';
+import { CatalogPage } from './CatalogPage';
 import { ChatView } from './ChatView';
+import { CreateRoomModal } from './CreateRoomModal';
 import { MembersPanel } from './MembersPanel';
 import { RoomActions } from './RoomActions';
 import { Sidebar } from './Sidebar';
-import { addMessage } from './messages';
-import { applyPresence, trackActivity } from './presence';
-import { RealtimeClient, type RealtimeStatus } from './ws';
+import { TopBar } from './TopBar';
+import { useRoute } from './route';
+import { useRealtime } from './useRealtime';
 
 export function App() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
-
-  return (
-    <main style={{ fontFamily: 'system-ui, sans-serif', padding: 24, maxWidth: 1200 }}>
-      {me.isPending ? (
-        <p>Loading…</p>
-      ) : me.data ? (
-        <SignedIn user={me.data} />
-      ) : (
-        <>
-          <h1>Chat</h1>
-          <AuthForm />
-        </>
-      )}
-    </main>
-  );
+  if (me.isPending) return <p style={{ padding: 24 }}>Loading…</p>;
+  return me.data ? <SignedIn user={me.data} /> : <AuthForm />;
 }
 
+/**
+ * Main layout (DESIGN.md §11 step 9): top menu, sidebar with rooms + contacts,
+ * centre page (chat, catalog, …), members on the right when a room is open.
+ */
 function SignedIn({ user }: { user: PublicUser }) {
   const qc = useQueryClient();
+  const [route, navigate] = useRoute();
   const [notice, setNotice] = useState<string>();
-  const realtime = useRealtime(user.id, setNotice);
+  const notify = useCallback((text: string) => setNotice(text), []);
+  const realtime = useRealtime(user.id, notify);
   const chats = useQuery({ queryKey: ['chats'], queryFn: api.chats });
+  const [creating, setCreating] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
+
   const logout = useMutation({
     mutationFn: api.logout,
     onSuccess: () => {
       // Nothing of this user's may outlive the session in memory.
       qc.clear();
       qc.setQueryData(['me'], null);
+      window.history.replaceState(null, '', '#/');
     },
   });
-  const [selectedId, setSelectedId] = useState<string>();
-  // Falls back to the first room when the selected one is gone (left, or not loaded yet).
-  const chat = chats.data?.find((c) => c.id === selectedId) ?? chats.data?.[0];
+
+  const openRoom = useCallback((chatId: string) => navigate({ page: 'room', chatId }), [navigate]);
+  const openChat =
+    route.page === 'room' ? chats.data?.find((c) => c.id === route.chatId) : undefined;
+
+  // Home → first room. A room we're no longer in (left, banned, bad link) → home.
+  // Wait for a settled list, so a room joined a moment ago isn't bounced.
+  useEffect(() => {
+    if (!chats.data || chats.isFetching) return;
+    if (route.page === 'home' && chats.data[0]) {
+      navigate({ page: 'room', chatId: chats.data[0].id }, true);
+    } else if (route.page === 'room' && !openChat) {
+      navigate({ page: 'home' }, true);
+    }
+  }, [route, chats.data, chats.isFetching, openChat, navigate]);
+
+  // Narrow screens: close the drawers whenever the page changes.
+  useEffect(() => {
+    setSidebarOpen(false);
+    setMembersOpen(false);
+  }, [route]);
+
+  const layoutClass = [
+    'layout',
+    openChat ? '' : 'no-members',
+    sidebarOpen ? 'sidebar-open' : '',
+    membersOpen ? 'members-open' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
-    <>
-      <header style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12 }}>
-        <h1 style={{ margin: 0, flex: 1 }}>Chat</h1>
-        <span>
-          <strong>{user.username}</strong>{' '}
-          <span style={{ color: realtime === 'open' ? 'green' : '#b60' }}>● {realtime}</span>
-        </span>
-        <button onClick={() => logout.mutate()} disabled={logout.isPending}>
-          Sign out
-        </button>
-      </header>
-      {chats.isError && <p style={{ color: 'crimson' }}>Could not load chats.</p>}
-      {notice && (
-        <p role="status" style={styles.notice}>
-          {notice}{' '}
-          <button onClick={() => setNotice(undefined)} aria-label="Dismiss">
-            ✕
-          </button>
-        </p>
-      )}
-      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-        <Sidebar chats={chats.data ?? []} selectedId={chat?.id} onSelect={setSelectedId} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          {chat ? (
-            <ChatView
-              key={chat.id}
-              chat={chat}
-              myUserId={user.id}
-              actions={<RoomActions chat={chat} myUserId={user.id} />}
-            />
-          ) : (
-            chats.data && <p style={{ color: '#777' }}>Pick a room on the left, or create one.</p>
+    <div className="app">
+      <TopBar
+        user={user}
+        route={route}
+        realtime={realtime}
+        onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+        onSignOut={() => logout.mutate()}
+        signingOut={logout.isPending}
+      />
+      <div className={layoutClass}>
+        <Sidebar
+          chats={chats.data ?? []}
+          route={route}
+          openChatId={openChat?.id}
+          onOpenRoom={openRoom}
+          onNewRoom={() => setCreating(true)}
+          onBrowse={() => navigate({ page: 'rooms' })}
+        />
+
+        <main className="center">
+          {notice && (
+            <div role="status" className="notice">
+              <span>{notice}</span>
+              <button onClick={() => setNotice(undefined)} aria-label="Dismiss">
+                ✕
+              </button>
+            </div>
           )}
-        </div>
-        {chat && <MembersPanel chatId={chat.id} myUserId={user.id} />}
+          {chats.isError && <p className="error page">Could not load your rooms.</p>}
+
+          {route.page === 'room' && openChat && (
+            <ChatView
+              key={openChat.id}
+              chat={openChat}
+              myUserId={user.id}
+              actions={
+                <>
+                  <RoomActions chat={openChat} myUserId={user.id} />
+                  <button
+                    className="members-toggle"
+                    onClick={() => setMembersOpen(!membersOpen)}
+                    aria-pressed={membersOpen}
+                  >
+                    Members
+                  </button>
+                </>
+              }
+            />
+          )}
+          {route.page === 'rooms' && (
+            <CatalogPage onOpenRoom={openRoom} onNewRoom={() => setCreating(true)} />
+          )}
+          {route.page === 'contacts' && (
+            <Placeholder title="Contacts">
+              Friends, friend requests and direct messages arrive in step 10.
+            </Placeholder>
+          )}
+          {route.page === 'sessions' && (
+            <Placeholder title="Sessions">
+              The list of signed-in browsers, with revoke, arrives in step 15.
+            </Placeholder>
+          )}
+          {route.page === 'home' && chats.data?.length === 0 && (
+            <div className="empty">
+              <h2>Welcome, {user.username}</h2>
+              <p className="muted">You’re not in any rooms yet.</p>
+              <div className="actions">
+                <button className="primary" onClick={() => navigate({ page: 'rooms' })}>
+                  Browse public rooms
+                </button>
+                <button onClick={() => setCreating(true)}>Create a room</button>
+              </div>
+            </div>
+          )}
+        </main>
+
+        {openChat && <MembersPanel chatId={openChat.id} myUserId={user.id} />}
       </div>
-    </>
+
+      {creating && (
+        <CreateRoomModal
+          onClose={() => setCreating(false)}
+          onCreated={(chatId) => {
+            setCreating(false);
+            openRoom(chatId);
+          }}
+        />
+      )}
+    </div>
   );
 }
 
-/** Keeps one WebSocket open while signed in and applies its events to the cache. */
-function useRealtime(myUserId: string, notify: (text: string) => void): RealtimeStatus {
-  const qc = useQueryClient();
-  const [status, setStatus] = useState<RealtimeStatus>('connecting');
-  useEffect(() => {
-    let wasOpen = false;
-    const client = new RealtimeClient({
-      onStatus: (s) => {
-        setStatus(s);
-        if (s !== 'open') return;
-        // Presence is only pushed on change, so take a fresh snapshot on every open.
-        void qc.invalidateQueries({ queryKey: ['members'] });
-        // Reconnected: events may have been missed while offline, so reload.
-        if (wasOpen) {
-          for (const key of ['messages', 'chats', 'invites', 'catalog']) {
-            void qc.invalidateQueries({ queryKey: [key] });
-          }
-        }
-        wasOpen = true;
-      },
-      onEvent: (event) => {
-        if (event.type === 'message.new') addMessage(qc, event.message);
-        else if (event.type === 'presence') applyPresence(qc, event.userId, event.status);
-        else if (event.type === 'membership') {
-          if (event.change === 'banned' && event.userId === myUserId) {
-            // Removed from a room: say so, and drop what we cached of it.
-            const name = qc
-              .getQueryData<ChatSummary[]>(['chats'])
-              ?.find((c) => c.id === event.chatId)?.name;
-            notify(`You were removed from #${name ?? 'a room'}.`);
-            qc.removeQueries({ queryKey: ['messages', event.chatId] });
-            qc.removeQueries({ queryKey: ['members', event.chatId] });
-          }
-          // Membership, roles, settings or invitations changed: refresh the lists.
-          void qc.invalidateQueries({ queryKey: ['chats'] });
-          void qc.invalidateQueries({ queryKey: ['roomInvites', event.chatId] });
-          void qc.invalidateQueries({ queryKey: ['roomBans', event.chatId] });
-          void qc.invalidateQueries({ queryKey: ['members', event.chatId] });
-          // History may have moved on while I was out of the room.
-          void qc.invalidateQueries({ queryKey: ['messages', event.chatId] });
-          void qc.invalidateQueries({ queryKey: ['catalog'] });
-          void qc.invalidateQueries({ queryKey: ['invites'] });
-        }
-      },
-      // Signed out from another place: re-check who we are.
-      onSessionEnded: () => void qc.invalidateQueries({ queryKey: ['me'] }),
-    });
-    client.start();
-    const stopTracking = trackActivity(() => client.send({ type: 'activity' }));
-    return () => {
-      stopTracking();
-      client.stop();
-    };
-  }, [qc, myUserId, notify]);
-  return status;
+function Placeholder({ title, children }: { title: string; children: string }) {
+  return (
+    <div className="page">
+      <h1 style={{ fontSize: 20, margin: '0 0 12px' }}>{title}</h1>
+      <p className="muted">{children}</p>
+    </div>
+  );
 }
 
 function AuthForm() {
@@ -165,13 +196,11 @@ function AuthForm() {
     submit.mutate();
   };
 
-  const field = { display: 'block', width: '100%', marginBottom: 8, padding: 6 } as const;
-
   return (
-    <form onSubmit={onSubmit}>
-      <h2>{mode === 'login' ? 'Sign in' : 'Register'}</h2>
+    <form className="auth" onSubmit={onSubmit}>
+      <h1 style={{ marginTop: 0 }}>Chat</h1>
+      <h2 style={{ fontSize: 16 }}>{mode === 'login' ? 'Sign in' : 'Register'}</h2>
       <input
-        style={field}
         type="email"
         placeholder="Email"
         value={email}
@@ -180,7 +209,6 @@ function AuthForm() {
       />
       {mode === 'register' && (
         <input
-          style={field}
           placeholder="Username"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
@@ -188,34 +216,27 @@ function AuthForm() {
         />
       )}
       <input
-        style={field}
         type="password"
         placeholder="Password"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         required
       />
-      <label style={{ display: 'block', marginBottom: 8 }}>
+      <label style={{ display: 'block', marginBottom: 12 }}>
         <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />{' '}
         Keep me signed in
       </label>
-      {submit.error && <p style={{ color: 'crimson' }}>{submit.error.message}</p>}
-      <button type="submit" disabled={submit.isPending}>
+      {submit.error && <p className="error">{submit.error.message}</p>}
+      <button type="submit" className="primary" disabled={submit.isPending}>
         {mode === 'login' ? 'Sign in' : 'Register'}
       </button>{' '}
-      <button type="button" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
+      <button
+        type="button"
+        className="link"
+        onClick={() => setMode(mode === 'login' ? 'register' : 'login')}
+      >
         {mode === 'login' ? 'Need an account?' : 'Have an account?'}
       </button>
     </form>
   );
 }
-
-const styles = {
-  notice: {
-    background: '#fff4e0',
-    border: '1px solid #f0c674',
-    borderRadius: 6,
-    padding: '6px 10px',
-    margin: '0 0 12px',
-  },
-} satisfies Record<string, CSSProperties>;

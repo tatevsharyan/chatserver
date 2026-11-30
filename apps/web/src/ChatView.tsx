@@ -1,13 +1,6 @@
 import { MESSAGE_MAX_BYTES, utf8Length, type ChatSummary, type Message } from '@chat/shared';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  type ReactNode,
-} from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from './api';
 import { addMessage, flatten, messagesKey } from './messages';
 
@@ -80,29 +73,33 @@ export function ChatView({
   };
 
   return (
-    <section style={styles.chat}>
-      <header style={styles.header}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <strong>#{chat.name}</strong> <span style={styles.muted}>{chat.description}</span>
+    <section className="chat">
+      <header className="chat-header">
+        <div className="chat-title" title={chat.description ?? undefined}>
+          <strong>
+            {chat.visibility === 'private' ? '🔒 ' : '#'}
+            {chat.name}
+          </strong>{' '}
+          {chat.description && <span className="muted">{chat.description}</span>}
         </div>
-        {actions}
+        <div className="chat-actions">{actions}</div>
       </header>
 
-      <div ref={scroller} onScroll={onScroll} style={styles.scroller}>
-        {history.isFetchingNextPage && <p style={styles.muted}>Loading older messages…</p>}
+      <div ref={scroller} onScroll={onScroll} className="scroller">
+        {history.isFetchingNextPage && <p className="muted">Loading older messages…</p>}
         {history.data && !history.hasNextPage && list.length > 0 && (
-          <p style={styles.muted}>Start of #{chat.name}</p>
+          <p className="muted">Start of #{chat.name}</p>
         )}
-        {history.isPending && <p style={styles.muted}>Loading…</p>}
-        {history.isError && <p style={styles.error}>Could not load messages.</p>}
-        {history.data && list.length === 0 && <p style={styles.muted}>No messages yet.</p>}
+        {history.isPending && <p className="muted">Loading…</p>}
+        {history.isError && <p className="error">Could not load messages.</p>}
+        {history.data && list.length === 0 && <p className="muted">No messages yet. Say hello!</p>}
         {list.map((m) => (
           <MessageRow key={m.id} message={m} />
         ))}
       </div>
 
       {unseen && (
-        <button style={styles.pill} onClick={scrollToBottom}>
+        <button className="pill" onClick={scrollToBottom}>
           New messages ↓
         </button>
       )}
@@ -118,10 +115,10 @@ function MessageRow({ message }: { message: Message }) {
     minute: '2-digit',
   });
   return (
-    <div style={styles.message}>
-      <span style={styles.muted}>{time}</span>{' '}
-      <strong>{message.author?.username ?? 'deleted user'}</strong>
-      <div style={styles.body}>{message.body}</div>
+    <div className="message">
+      <strong>{message.author?.username ?? 'deleted user'}</strong>{' '}
+      <span className="muted">{time}</span>
+      <div className="body">{message.body}</div>
     </div>
   );
 }
@@ -154,58 +151,23 @@ function Composer({ chatId }: { chatId: string }) {
   };
 
   return (
-    <div style={styles.composer}>
+    <div className="composer">
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}
         placeholder="Message (Enter to send, Shift+Enter for a new line)"
         rows={3}
-        style={styles.textarea}
       />
-      <div style={styles.composerBar}>
-        <span style={tooLong ? styles.error : styles.muted}>
+      <div className="composer-bar">
+        <span className={tooLong ? 'error' : 'muted'}>
           {bytes > MESSAGE_MAX_BYTES * 0.8 ? `${bytes} / ${MESSAGE_MAX_BYTES} bytes` : ''}
         </span>
-        {send.isError && <span style={styles.error}>{send.error.message}</span>}
-        <button onClick={submit} disabled={blank || tooLong || send.isPending}>
+        {send.isError && <span className="error">{send.error.message}</span>}
+        <button className="primary" onClick={submit} disabled={blank || tooLong || send.isPending}>
           Send
         </button>
       </div>
     </div>
   );
 }
-
-const styles = {
-  chat: {
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    height: '70vh',
-    border: '1px solid #ccc',
-    borderRadius: 6,
-  },
-  header: {
-    display: 'flex',
-    gap: 8,
-    alignItems: 'center',
-    padding: '8px 12px',
-    borderBottom: '1px solid #ddd',
-  },
-  scroller: { flex: 1, overflowY: 'auto', padding: '8px 12px' },
-  message: { padding: '4px 0' },
-  body: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
-  muted: { color: '#777', fontSize: 13 },
-  error: { color: 'crimson', fontSize: 13 },
-  pill: {
-    position: 'absolute',
-    bottom: 110,
-    left: '50%',
-    transform: 'translateX(-50%)',
-    borderRadius: 16,
-    padding: '4px 12px',
-  },
-  composer: { borderTop: '1px solid #ddd', padding: 8 },
-  textarea: { width: '100%', boxSizing: 'border-box', resize: 'vertical', font: 'inherit' },
-  composerBar: { display: 'flex', justifyContent: 'flex-end', gap: 8, alignItems: 'center' },
-} satisfies Record<string, CSSProperties>;

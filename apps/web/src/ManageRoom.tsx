@@ -5,9 +5,10 @@ import {
   type ChatSummary,
 } from '@chat/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { useState, type CSSProperties, type FormEvent } from 'react';
 import { api } from './api';
 import { PRESENCE_COLORS } from './MembersPanel';
+import { Modal } from './Modal';
 import { membersKey } from './presence';
 
 const TABS = ['Members', 'Admins', 'Banned', 'Invitations', 'Settings'] as const;
@@ -28,46 +29,29 @@ export function ManageRoom({
 }) {
   const [tab, setTab] = useState<Tab>('Members');
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   return (
-    <div style={styles.backdrop} onClick={onClose}>
-      <div
-        role="dialog"
-        aria-label={`Manage #${chat.name}`}
-        style={styles.modal}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <header style={styles.header}>
-          <strong style={{ flex: 1 }}>Manage #{chat.name}</strong>
-          <button onClick={onClose} aria-label="Close">
-            ✕
+    <Modal title={`Manage #${chat.name}`} onClose={onClose}>
+      <nav style={styles.tabs} role="tablist">
+        {TABS.map((t) => (
+          <button
+            key={t}
+            role="tab"
+            aria-selected={t === tab}
+            onClick={() => setTab(t)}
+            style={{ ...styles.tab, ...(t === tab ? styles.activeTab : {}) }}
+          >
+            {t}
           </button>
-        </header>
-        <nav style={styles.tabs}>
-          {TABS.map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              style={{ ...styles.tab, ...(t === tab ? styles.activeTab : {}) }}
-            >
-              {t}
-            </button>
-          ))}
-        </nav>
-        <div style={styles.body}>
-          {tab === 'Members' && <MembersTab chat={chat} myUserId={myUserId} adminsOnly={false} />}
-          {tab === 'Admins' && <MembersTab chat={chat} myUserId={myUserId} adminsOnly />}
-          {tab === 'Banned' && <BannedTab chat={chat} />}
-          {tab === 'Invitations' && <InvitationsTab chat={chat} />}
-          {tab === 'Settings' && <SettingsTab chat={chat} onSaved={() => setTab('Members')} />}
-        </div>
+        ))}
+      </nav>
+      <div className="modal-body">
+        {tab === 'Members' && <MembersTab chat={chat} myUserId={myUserId} adminsOnly={false} />}
+        {tab === 'Admins' && <MembersTab chat={chat} myUserId={myUserId} adminsOnly />}
+        {tab === 'Banned' && <BannedTab chat={chat} />}
+        {tab === 'Invitations' && <InvitationsTab chat={chat} />}
+        {tab === 'Settings' && <SettingsTab chat={chat} onSaved={() => setTab('Members')} />}
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -345,40 +329,26 @@ function SettingsTab({ chat, onSaved }: { chat: ChatSummary; onSaved: () => void
 }
 
 const styles = {
-  backdrop: {
-    position: 'fixed',
-    inset: 0,
-    background: 'rgba(0,0,0,0.35)',
+  tabs: {
     display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 10,
+    gap: 2,
+    borderBottom: '1px solid var(--border)',
+    padding: '0 10px',
+    overflowX: 'auto',
   },
-  modal: {
-    background: '#fff',
-    borderRadius: 8,
-    width: 'min(560px, calc(100vw - 32px))',
-    maxHeight: '80vh',
-    display: 'flex',
-    flexDirection: 'column',
-    boxShadow: '0 8px 30px rgba(0,0,0,0.25)',
-  },
-  header: { display: 'flex', alignItems: 'center', padding: '10px 14px' },
-  tabs: { display: 'flex', gap: 2, borderBottom: '1px solid #ddd', padding: '0 10px' },
   tab: {
     border: 'none',
+    borderRadius: 0,
     background: 'none',
-    padding: '6px 10px',
-    cursor: 'pointer',
-    font: 'inherit',
+    padding: '8px 10px',
     borderBottom: '2px solid transparent',
+    whiteSpace: 'nowrap',
   },
-  activeTab: { borderBottom: '2px solid #36c', fontWeight: 600 },
-  body: { padding: 14, overflowY: 'auto' },
+  activeTab: { borderBottom: '2px solid var(--accent)', fontWeight: 600 },
   table: { width: '100%', borderCollapse: 'collapse' },
-  cell: { padding: '4px 6px', borderBottom: '1px solid #f0f0f0' },
+  cell: { padding: '6px', borderBottom: '1px solid var(--border)' },
   dot: { display: 'inline-block', width: 9, height: 9, borderRadius: '50%' },
-  input: { display: 'block', width: '100%', boxSizing: 'border-box', font: 'inherit', padding: 4 },
-  muted: { color: '#777', fontSize: 13 },
-  error: { color: 'crimson', fontSize: 13 },
+  input: { display: 'block', width: '100%', marginTop: 4 },
+  muted: { color: 'var(--muted)', fontSize: 13 },
+  error: { color: 'var(--danger)', fontSize: 13 },
 } satisfies Record<string, CSSProperties>;

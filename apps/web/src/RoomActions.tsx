@@ -26,22 +26,22 @@ export function RoomActions({ chat, myUserId }: { chat: ChatSummary; myUserId: s
   };
 
   return (
-    <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>
+    <>
       {chat.visibility === 'private' && (
-        <form onSubmit={submit} style={{ display: 'inline-flex', gap: 4 }}>
+        <form onSubmit={submit}>
           <input
             placeholder="invite username"
+            aria-label="Username to invite"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            style={{ width: 120 }}
           />
           <button type="submit" disabled={invite.isPending}>
             Invite
           </button>
         </form>
       )}
-      {invite.isSuccess && <span style={{ color: 'green' }}>invited</span>}
-      {invite.error && <span style={{ color: 'crimson' }}>{invite.error.message}</span>}
+      {invite.isSuccess && <span className="muted">invited ✓</span>}
+      {invite.error && <span className="error">{invite.error.message}</span>}
       {chat.role !== 'member' && <button onClick={() => setManaging(true)}>Manage</button>}
       {managing && (
         <ManageRoom chat={chat} myUserId={myUserId} onClose={() => setManaging(false)} />
@@ -56,7 +56,7 @@ export function RoomActions({ chat, myUserId }: { chat: ChatSummary; myUserId: s
           Leave
         </button>
       )}
-      {leave.error && <span style={{ color: 'crimson' }}>{leave.error.message}</span>}
-    </span>
+      {leave.error && <span className="error">{leave.error.message}</span>}
+    </>
   );
 }
