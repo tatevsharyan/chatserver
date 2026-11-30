@@ -313,7 +313,8 @@ Only start if Stage 2 + attachments are solid. Treat it as integration:
 - **Global chat (decided Nov 30):** the Stage 1 global chat was removed in step 6 (migration 0003 deletes it and its messages). Users start with no rooms and use the catalog or create one.
 - **Room names (decided Nov 30):** 3–32 characters, letters/digits/`_`/`-`, unique regardless of case. Description is optional, up to 500 characters.
 - **Invitations (decided Nov 30):** only for private rooms. The invitee sees them in `GET /invites`, accepts with `POST /rooms/:id/join` (which deletes the invitation) and declines with `DELETE /invites/:id`. Leaving a private room needs a new invitation to come back. Banned users can't be invited (R7).
-- **Non-members:** reading, posting and the member list return 404 for non-members, so private room ids don't leak.
+- **Non-members:** reading, posting and the member list return 404 for non-members, so private room ids don't leak. Members who lack the role for a management action get 403.
+- **Roles (decided Nov 30, step 7):** owner and admins can make a plain member admin (Q3) and remove admin status from an admin; an admin may step down. The owner's role can never be removed (R6). Room settings (name, description, visibility) are owner-only. Changing visibility keeps every member; going public drops pending invitations. Owner and admins can list and revoke pending invitations. Deleting a room waits for step 14 (with its files, R9).
 - **Submission host:** requirements §7 ask for a public GitHub repo; we decided (Nov 28) to use the corporate GitLab instead. *Confirm with the organisers that a GitLab link is accepted, and that reviewers can access it.*
 - **Submission deadline time on Mon Nov 30:** _[fill in from the organisers]_
 

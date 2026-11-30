@@ -277,7 +277,7 @@ describe('membership events', () => {
     await bobTab.expectSilence();
   });
 
-  it('tells only the invitee about an invitation', async () => {
+  it('tells the invitee about an invitation, not outsiders', async () => {
     const room = await createRoomAs(ctx.app, alice, 'core', 'private');
     const carol = await registerUser(ctx.app, 'carol');
     const bobTab = await openReadySocket(ctx.app, bob.sid);

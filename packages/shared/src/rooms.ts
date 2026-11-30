@@ -16,15 +16,17 @@ export const roomNameSchema = z
   .max(ROOM_NAME_MAX)
   .regex(/^[A-Za-z0-9_-]+$/, 'Only letters, digits, _ and -');
 
+/** Optional; blank becomes null. */
+export const roomDescriptionSchema = z
+  .string()
+  .trim()
+  .max(ROOM_DESCRIPTION_MAX)
+  .transform((s) => s || null)
+  .nullable();
+
 export const CreateRoomRequest = z.object({
   name: roomNameSchema,
-  description: z
-    .string()
-    .trim()
-    .max(ROOM_DESCRIPTION_MAX)
-    .transform((s) => s || null)
-    .nullable()
-    .default(null),
+  description: roomDescriptionSchema.default(null),
   visibility: z.enum(['public', 'private']),
 });
 export type CreateRoomRequest = z.input<typeof CreateRoomRequest>;
@@ -60,3 +62,27 @@ export type Invitation = z.infer<typeof Invitation>;
 
 export const InvitationsResponse = z.object({ invitations: z.array(Invitation) });
 export type InvitationsResponse = z.infer<typeof InvitationsResponse>;
+
+/** Owner only. At least one field. Switching to public drops pending invitations. */
+export const UpdateRoomRequest = z
+  .object({
+    name: roomNameSchema,
+    description: roomDescriptionSchema,
+    visibility: z.enum(['public', 'private']),
+  })
+  .partial()
+  .refine((o) => Object.keys(o).length > 0, 'Nothing to update');
+export type UpdateRoomRequest = z.input<typeof UpdateRoomRequest>;
+
+export const RoomUserParams = z.object({ id: z.string().uuid(), userId: z.string().uuid() });
+
+/** A pending invitation, as the room's admins see it. */
+export const RoomInvite = z.object({
+  user: z.object({ id: z.string().uuid(), username: z.string() }),
+  invitedBy: z.object({ id: z.string().uuid(), username: z.string() }).nullable(),
+  createdAt: z.string(),
+});
+export type RoomInvite = z.infer<typeof RoomInvite>;
+
+export const RoomInvitesResponse = z.object({ invites: z.array(RoomInvite) });
+export type RoomInvitesResponse = z.infer<typeof RoomInvitesResponse>;

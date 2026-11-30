@@ -2,10 +2,12 @@ import type { ChatSummary } from '@chat/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { api } from './api';
+import { ManageRoom } from './ManageRoom';
 
-/** Invite (private rooms) and Leave (everyone but the owner, R6). */
-export function RoomActions({ chat }: { chat: ChatSummary }) {
+/** Invite (private rooms), Manage (owner/admins) and Leave (everyone but the owner, R6). */
+export function RoomActions({ chat, myUserId }: { chat: ChatSummary; myUserId: string }) {
   const qc = useQueryClient();
+  const [managing, setManaging] = useState(false);
   const [username, setUsername] = useState('');
   const invite = useMutation({
     mutationFn: () => api.invite(chat.id, username.trim()),
@@ -40,6 +42,10 @@ export function RoomActions({ chat }: { chat: ChatSummary }) {
       )}
       {invite.isSuccess && <span style={{ color: 'green' }}>invited</span>}
       {invite.error && <span style={{ color: 'crimson' }}>{invite.error.message}</span>}
+      {chat.role !== 'member' && <button onClick={() => setManaging(true)}>Manage</button>}
+      {managing && (
+        <ManageRoom chat={chat} myUserId={myUserId} onClose={() => setManaging(false)} />
+      )}
       {chat.role !== 'owner' && (
         <button
           onClick={() => {

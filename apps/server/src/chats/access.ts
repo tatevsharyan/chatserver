@@ -132,3 +132,54 @@ export async function assertCanInviteToRoom(
   }
   return access;
 }
+
+const forbidden = (message: string) => new HttpError(403, 'forbidden', message);
+const RANK: Record<MemberRole, number> = { member: 0, admin: 1, owner: 2 };
+
+/**
+ * Room management (§8). Non-members get 404 like everywhere else; members
+ * below `minRole` get 403, since they can already see the room.
+ */
+export async function assertCanManageRoom(
+  db: Db,
+  user: UserRow,
+  chatId: string,
+  minRole: 'admin' | 'owner',
+): Promise<ChatAccess> {
+  const access = await assertCanReadChat(db, user, chatId);
+  if (access.chat.kind !== 'room') throw notFound();
+  if (RANK[access.role] < RANK[minRole]) {
+    throw forbidden(minRole === 'owner' ? 'Only the owner can do this' : 'Only admins can do this');
+  }
+  return access;
+}
+
+/** Grant admin: owner or admin (§8, Q3) to a plain member. */
+export async function assertCanGrantAdmin(
+  db: Db,
+  user: UserRow,
+  chatId: string,
+  targetId: string,
+): Promise<ChatAccess> {
+  const access = await assertCanManageRoom(db, user, chatId, 'admin');
+  const target = await roleIn(db, chatId, targetId);
+  if (!target) throw new HttpError(404, 'not_a_member', 'That user is not in the room');
+  if (target !== 'member')
+    throw new HttpError(409, 'already_admin', 'That user is already an admin');
+  return access;
+}
+
+/** Remove admin status: owner or admin, never from the owner (R6). An admin may step down. */
+export async function assertCanRevokeAdmin(
+  db: Db,
+  user: UserRow,
+  chatId: string,
+  targetId: string,
+): Promise<ChatAccess> {
+  const access = await assertCanManageRoom(db, user, chatId, 'admin');
+  const target = await roleIn(db, chatId, targetId);
+  if (!target) throw new HttpError(404, 'not_a_member', 'That user is not in the room');
+  if (target === 'owner') throw forbidden('The owner is always an admin');
+  if (target !== 'admin') throw new HttpError(409, 'not_admin', 'That user is not an admin');
+  return access;
+}

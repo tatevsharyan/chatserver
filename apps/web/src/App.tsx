@@ -69,7 +69,7 @@ function SignedIn({ user }: { user: PublicUser }) {
               key={chat.id}
               chat={chat}
               myUserId={user.id}
-              actions={<RoomActions chat={chat} />}
+              actions={<RoomActions chat={chat} myUserId={user.id} />}
             />
           ) : (
             chats.data && <p style={{ color: '#777' }}>Pick a room on the left, or create one.</p>
@@ -105,8 +105,9 @@ function useRealtime(): RealtimeStatus {
         if (event.type === 'message.new') addMessage(qc, event.message);
         else if (event.type === 'presence') applyPresence(qc, event.userId, event.status);
         else if (event.type === 'membership') {
-          // Someone joined/left one of my rooms, or I was invited: refresh the lists.
+          // Membership, roles, settings or invitations changed: refresh the lists.
           void qc.invalidateQueries({ queryKey: ['chats'] });
+          void qc.invalidateQueries({ queryKey: ['roomInvites', event.chatId] });
           void qc.invalidateQueries({ queryKey: ['members', event.chatId] });
           // History may have moved on while I was out of the room.
           void qc.invalidateQueries({ queryKey: ['messages', event.chatId] });

@@ -1,5 +1,12 @@
-import type { ChatMember, ChatSummary, Invitation, RoomCatalogEntry } from '@chat/shared';
-import type { CreateRoomRequest } from '@chat/shared';
+import type {
+  ChatMember,
+  ChatSummary,
+  CreateRoomRequest,
+  Invitation,
+  RoomCatalogEntry,
+  RoomInvite,
+  UpdateRoomRequest,
+} from '@chat/shared';
 import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { z } from 'zod';
@@ -18,6 +25,9 @@ import { HttpError } from '../http/errors.js';
 import type { PresenceTracker } from '../realtime/presence.js';
 
 const CATALOG_LIMIT = 50;
+
+const ROOM_NAME_TAKEN = () =>
+  new HttpError(409, 'room_name_taken', 'A room with this name already exists');
 
 export function toChatSummary(chat: ChatRow, role: MemberRole): ChatSummary {
   return {
@@ -63,7 +73,7 @@ export async function createRoom(
     });
   } catch (err) {
     if (uniqueViolation(err) === null) throw err;
-    throw new HttpError(409, 'room_name_taken', 'A room with this name already exists');
+    throw ROOM_NAME_TAKEN();
   }
 }
 
@@ -209,4 +219,60 @@ export async function presenceAudience(db: Db, userId: string): Promise<string[]
   const ids = new Set(rows.map((r) => r.userId));
   ids.add(userId);
   return [...ids];
+}
+
+/** Sets a member's role. Callers check permissions first (assertCan*Admin). */
+export async function setRole(
+  db: Db,
+  chatId: string,
+  userId: string,
+  role: 'admin' | 'member',
+): Promise<void> {
+  await db
+    .update(chatMembers)
+    .set({ role })
+    .where(and(eq(chatMembers.chatId, chatId), eq(chatMembers.userId, userId)));
+}
+
+/** Owner-only settings. Going public drops pending invitations (nobody needs them). */
+export async function updateRoom(
+  db: Db,
+  chatId: string,
+  patch: z.output<typeof UpdateRoomRequest>,
+): Promise<ChatRow> {
+  try {
+    return await db.transaction(async (tx) => {
+      const [chat] = await tx.update(chats).set(patch).where(eq(chats.id, chatId)).returning();
+      if (patch.visibility === 'public') {
+        await tx.delete(roomInvites).where(eq(roomInvites.chatId, chatId));
+      }
+      return chat!;
+    });
+  } catch (err) {
+    if (uniqueViolation(err) === null) throw err;
+    throw ROOM_NAME_TAKEN();
+  }
+}
+
+/** Pending invitations of one room, newest first. */
+export async function listRoomInvites(db: Db, chatId: string): Promise<RoomInvite[]> {
+  const inviter = alias(users, 'inviter');
+  const rows = await db
+    .select({
+      userId: users.id,
+      username: users.username,
+      createdAt: roomInvites.createdAt,
+      inviterId: inviter.id,
+      inviterName: inviter.username,
+    })
+    .from(roomInvites)
+    .innerJoin(users, eq(users.id, roomInvites.userId))
+    .leftJoin(inviter, eq(inviter.id, roomInvites.invitedBy))
+    .where(eq(roomInvites.chatId, chatId))
+    .orderBy(desc(roomInvites.createdAt));
+  return rows.map((r) => ({
+    user: { id: r.userId, username: r.username },
+    invitedBy: r.inviterId && r.inviterName ? { id: r.inviterId, username: r.inviterName } : null,
+    createdAt: r.createdAt.toISOString(),
+  }));
 }
