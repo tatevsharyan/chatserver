@@ -4,6 +4,7 @@ import type {
   CreateRoomRequest,
   Invitation,
   RoomCatalogEntry,
+  RoomBan,
   RoomInvite,
   UpdateRoomRequest,
 } from '@chat/shared';
@@ -15,6 +16,7 @@ import { uniqueViolation } from '../db/errors.js';
 import {
   chatMembers,
   chats,
+  roomBans,
   roomInvites,
   users,
   type ChatRow,
@@ -88,6 +90,7 @@ export async function searchPublicRooms(
 ): Promise<RoomCatalogEntry[]> {
   const memberCount = sql<number>`(select count(*)::int from ${chatMembers} where ${chatMembers.chatId} = ${chats.id})`;
   const joined = sql<boolean>`exists(select 1 from ${chatMembers} where ${chatMembers.chatId} = ${chats.id} and ${chatMembers.userId} = ${userId})`;
+  const banned = sql<boolean>`exists(select 1 from ${roomBans} where ${roomBans.chatId} = ${chats.id} and ${roomBans.userId} = ${userId})`;
   const filters = [eq(chats.kind, 'room'), eq(chats.visibility, 'public')];
   if (q) {
     filters.push(or(ilike(chats.name, containing(q)), ilike(chats.description, containing(q)))!);
@@ -99,6 +102,7 @@ export async function searchPublicRooms(
       description: chats.description,
       memberCount,
       joined,
+      banned,
     })
     .from(chats)
     .where(and(...filters))
@@ -273,6 +277,61 @@ export async function listRoomInvites(db: Db, chatId: string): Promise<RoomInvit
   return rows.map((r) => ({
     user: { id: r.userId, username: r.username },
     invitedBy: r.inviterId && r.inviterName ? { id: r.inviterId, username: r.inviterName } : null,
+    createdAt: r.createdAt.toISOString(),
+  }));
+}
+
+/**
+ * Removes a member and bans them (R7), in one transaction: membership (and
+ * with it any admin role) goes, a pending invitation goes, the ban row stays
+ * until an admin lifts it. Their messages stay. Callers check permissions
+ * first (assertCanBanFromRoom).
+ */
+export async function banMember(
+  db: Db,
+  chatId: string,
+  userId: string,
+  bannedBy: string,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(chatMembers)
+      .where(and(eq(chatMembers.chatId, chatId), eq(chatMembers.userId, userId)));
+    await tx
+      .delete(roomInvites)
+      .where(and(eq(roomInvites.chatId, chatId), eq(roomInvites.userId, userId)));
+    await tx.insert(roomBans).values({ chatId, userId, bannedBy }).onConflictDoNothing();
+  });
+}
+
+/** Lifts a ban. Returns false if there was none. Does not re-add the user. */
+export async function unban(db: Db, chatId: string, userId: string): Promise<boolean> {
+  const rows = await db
+    .delete(roomBans)
+    .where(and(eq(roomBans.chatId, chatId), eq(roomBans.userId, userId)))
+    .returning({ chatId: roomBans.chatId });
+  return rows.length > 0;
+}
+
+/** Bans of one room with who banned, newest first. */
+export async function listBans(db: Db, chatId: string): Promise<RoomBan[]> {
+  const banner = alias(users, 'banner');
+  const rows = await db
+    .select({
+      userId: users.id,
+      username: users.username,
+      createdAt: roomBans.createdAt,
+      bannerId: banner.id,
+      bannerName: banner.username,
+    })
+    .from(roomBans)
+    .innerJoin(users, eq(users.id, roomBans.userId))
+    .leftJoin(banner, eq(banner.id, roomBans.bannedBy))
+    .where(eq(roomBans.chatId, chatId))
+    .orderBy(desc(roomBans.createdAt));
+  return rows.map((r) => ({
+    user: { id: r.userId, username: r.username },
+    bannedBy: r.bannerId && r.bannerName ? { id: r.bannerId, username: r.bannerName } : null,
     createdAt: r.createdAt.toISOString(),
   }));
 }

@@ -6,6 +6,7 @@ import {
   ChatResponse,
   InvitationsResponse,
   RoomCatalogResponse,
+  RoomBansResponse,
   RoomInvitesResponse,
   type CreateRoomRequest,
   type UpdateRoomRequest,
@@ -81,6 +82,12 @@ export const api = {
     request('GET', `/rooms/${chatId}/invites`, (d) => RoomInvitesResponse.parse(d).invites),
   revokeInvite: (chatId: string, userId: string) =>
     request('DELETE', `/rooms/${chatId}/invites/${userId}`, () => undefined),
+  ban: (chatId: string, userId: string) =>
+    request('POST', `/rooms/${chatId}/bans/${userId}`, () => undefined),
+  unban: (chatId: string, userId: string) =>
+    request('DELETE', `/rooms/${chatId}/bans/${userId}`, () => undefined),
+  roomBans: (chatId: string) =>
+    request('GET', `/rooms/${chatId}/bans`, (d) => RoomBansResponse.parse(d).bans),
   members: (chatId: string) =>
     request('GET', `/chats/${chatId}/members`, (d) => ChatMembersResponse.parse(d).members),
   /** Newest first; pass the oldest id you have as `before` for the previous page. */

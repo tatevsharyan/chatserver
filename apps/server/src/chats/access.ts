@@ -183,3 +183,23 @@ export async function assertCanRevokeAdmin(
   if (target !== 'admin') throw new HttpError(409, 'not_admin', 'That user is not an admin');
   return access;
 }
+
+/**
+ * Remove (= ban) a member (§8, R7). Admins may ban plain members only; only
+ * the owner may ban an admin (Q2). Nobody can ban the owner (R6).
+ */
+export async function assertCanBanFromRoom(
+  db: Db,
+  user: UserRow,
+  chatId: string,
+  targetId: string,
+): Promise<ChatAccess> {
+  const access = await assertCanManageRoom(db, user, chatId, 'admin');
+  const target = await roleIn(db, chatId, targetId);
+  if (!target) throw new HttpError(404, 'not_a_member', 'That user is not in the room');
+  if (target === 'owner') throw forbidden('The owner cannot be removed');
+  if (target === 'admin' && access.role !== 'owner') {
+    throw forbidden('Only the owner can remove an admin');
+  }
+  return access;
+}

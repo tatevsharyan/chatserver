@@ -136,6 +136,10 @@ function Catalog({ onJoined }: { onJoined: (chatId: string) => void }) {
             </div>
             {r.joined ? (
               <button onClick={() => onJoined(r.id)}>Open</button>
+            ) : r.banned ? (
+              <span style={styles.error} title="An admin removed you from this room">
+                banned
+              </span>
             ) : (
               <button onClick={() => join.mutate(r.id)} disabled={join.isPending}>
                 Join

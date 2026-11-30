@@ -43,6 +43,8 @@ export const RoomCatalogEntry = z.object({
   memberCount: z.number().int(),
   /** The caller is already a member. */
   joined: z.boolean(),
+  /** The caller is banned from this room (R7): joining is refused. */
+  banned: z.boolean(),
 });
 export type RoomCatalogEntry = z.infer<typeof RoomCatalogEntry>;
 
@@ -86,3 +88,15 @@ export type RoomInvite = z.infer<typeof RoomInvite>;
 
 export const RoomInvitesResponse = z.object({ invites: z.array(RoomInvite) });
 export type RoomInvitesResponse = z.infer<typeof RoomInvitesResponse>;
+
+/** A room ban (R7), as the room's admins see it. */
+export const RoomBan = z.object({
+  user: z.object({ id: z.string().uuid(), username: z.string() }),
+  /** null if the admin who banned has since deleted their account. */
+  bannedBy: z.object({ id: z.string().uuid(), username: z.string() }).nullable(),
+  createdAt: z.string(),
+});
+export type RoomBan = z.infer<typeof RoomBan>;
+
+export const RoomBansResponse = z.object({ bans: z.array(RoomBan) });
+export type RoomBansResponse = z.infer<typeof RoomBansResponse>;

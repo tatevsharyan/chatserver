@@ -62,9 +62,7 @@ export function ManageRoom({
         <div style={styles.body}>
           {tab === 'Members' && <MembersTab chat={chat} myUserId={myUserId} adminsOnly={false} />}
           {tab === 'Admins' && <MembersTab chat={chat} myUserId={myUserId} adminsOnly />}
-          {tab === 'Banned' && (
-            <p style={styles.muted}>Room bans arrive in the next step (DESIGN.md §11, step 8).</p>
-          )}
+          {tab === 'Banned' && <BannedTab chat={chat} />}
           {tab === 'Invitations' && <InvitationsTab chat={chat} />}
           {tab === 'Settings' && <SettingsTab chat={chat} onSaved={() => setTab('Members')} />}
         </div>
@@ -97,8 +95,18 @@ function MembersTab({
     mutationFn: (userId: string) => api.removeAdmin(chat.id, userId),
     onSuccess: refresh,
   });
+  const remove = useMutation({
+    mutationFn: (userId: string) => api.ban(chat.id, userId),
+    onSuccess: () => {
+      refresh();
+      void qc.invalidateQueries({ queryKey: ['roomBans', chat.id] });
+    },
+  });
   const canManage = chat.role !== 'member';
-  const error = grant.error ?? revoke.error;
+  // §8: admins remove plain members; the owner removes anyone but themselves (Q2, R6).
+  const canRemove = (m: ChatMember) =>
+    m.role === 'member' || (m.role === 'admin' && chat.role === 'owner');
+  const error = grant.error ?? revoke.error ?? remove.error;
 
   const list = (members.data ?? []).filter((m) => !adminsOnly || m.role !== 'member');
   const order = { owner: 0, admin: 1, member: 2 } as const;
@@ -130,12 +138,72 @@ function MembersTab({
                   <button onClick={() => revoke.mutate(m.user.id)} disabled={revoke.isPending}>
                     {m.user.id === myUserId ? 'Step down' : 'Remove admin'}
                   </button>
+                )}{' '}
+                {canManage && m.user.id !== myUserId && canRemove(m) && (
+                  <button
+                    onClick={() => {
+                      if (
+                        confirm(
+                          `Remove ${m.user.username}? They will be banned from #${chat.name} until unbanned.`,
+                        )
+                      ) {
+                        remove.mutate(m.user.id);
+                      }
+                    }}
+                    disabled={remove.isPending}
+                  >
+                    Remove
+                  </button>
                 )}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+    </>
+  );
+}
+
+function BannedTab({ chat }: { chat: ChatSummary }) {
+  const qc = useQueryClient();
+  const bans = useQuery({
+    queryKey: ['roomBans', chat.id],
+    queryFn: () => api.roomBans(chat.id),
+  });
+  const unban = useMutation({
+    mutationFn: (userId: string) => api.unban(chat.id, userId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['roomBans', chat.id] });
+    },
+  });
+
+  return (
+    <>
+      {unban.error && <p style={styles.error}>{unban.error.message}</p>}
+      {bans.isError && <p style={styles.error}>Could not load bans.</p>}
+      {bans.data?.length === 0 && <p style={styles.muted}>Nobody is banned.</p>}
+      <table style={styles.table}>
+        <tbody>
+          {bans.data?.map((b) => (
+            <tr key={b.user.id}>
+              <td style={styles.cell}>{b.user.username}</td>
+              <td style={{ ...styles.cell, ...styles.muted }}>
+                by {b.bannedBy?.username ?? 'deleted user'},{' '}
+                {new Date(b.createdAt).toLocaleString()}
+              </td>
+              <td style={{ ...styles.cell, textAlign: 'right' }}>
+                <button onClick={() => unban.mutate(b.user.id)} disabled={unban.isPending}>
+                  Unban
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p style={styles.muted}>
+        Unbanning doesn’t add them back: they can rejoin a public room, or need a new invitation to
+        a private one.
+      </p>
     </>
   );
 }

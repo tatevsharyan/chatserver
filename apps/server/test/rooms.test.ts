@@ -106,8 +106,22 @@ describe('GET /rooms/public (catalog)', () => {
     await joinRoomAs(ctx.app, bob, general);
 
     expect(await catalog(bob)).toEqual([
-      { id: general, name: 'general', description: null, memberCount: 2, joined: true },
-      { id: random, name: 'random', description: null, memberCount: 1, joined: true },
+      {
+        id: general,
+        name: 'general',
+        description: null,
+        memberCount: 2,
+        joined: true,
+        banned: false,
+      },
+      {
+        id: random,
+        name: 'random',
+        description: null,
+        memberCount: 1,
+        joined: true,
+        banned: false,
+      },
     ]);
     expect((await catalog(alice)).map((r) => [r.name, r.joined])).toEqual([
       ['general', true],

@@ -1,6 +1,6 @@
-import type { PublicUser } from '@chat/shared';
+import type { ChatSummary, PublicUser } from '@chat/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { api } from './api';
 import { ChatView } from './ChatView';
 import { MembersPanel } from './MembersPanel';
@@ -31,16 +31,14 @@ export function App() {
 
 function SignedIn({ user }: { user: PublicUser }) {
   const qc = useQueryClient();
-  const realtime = useRealtime();
+  const [notice, setNotice] = useState<string>();
+  const realtime = useRealtime(user.id, setNotice);
   const chats = useQuery({ queryKey: ['chats'], queryFn: api.chats });
   const logout = useMutation({
     mutationFn: api.logout,
     onSuccess: () => {
-      qc.removeQueries({ queryKey: ['messages'] });
-      qc.removeQueries({ queryKey: ['chats'] });
-      qc.removeQueries({ queryKey: ['members'] });
-      qc.removeQueries({ queryKey: ['catalog'] });
-      qc.removeQueries({ queryKey: ['invites'] });
+      // Nothing of this user's may outlive the session in memory.
+      qc.clear();
       qc.setQueryData(['me'], null);
     },
   });
@@ -61,6 +59,14 @@ function SignedIn({ user }: { user: PublicUser }) {
         </button>
       </header>
       {chats.isError && <p style={{ color: 'crimson' }}>Could not load chats.</p>}
+      {notice && (
+        <p role="status" style={styles.notice}>
+          {notice}{' '}
+          <button onClick={() => setNotice(undefined)} aria-label="Dismiss">
+            ✕
+          </button>
+        </p>
+      )}
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
         <Sidebar chats={chats.data ?? []} selectedId={chat?.id} onSelect={setSelectedId} />
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -82,7 +88,7 @@ function SignedIn({ user }: { user: PublicUser }) {
 }
 
 /** Keeps one WebSocket open while signed in and applies its events to the cache. */
-function useRealtime(): RealtimeStatus {
+function useRealtime(myUserId: string, notify: (text: string) => void): RealtimeStatus {
   const qc = useQueryClient();
   const [status, setStatus] = useState<RealtimeStatus>('connecting');
   useEffect(() => {
@@ -105,9 +111,19 @@ function useRealtime(): RealtimeStatus {
         if (event.type === 'message.new') addMessage(qc, event.message);
         else if (event.type === 'presence') applyPresence(qc, event.userId, event.status);
         else if (event.type === 'membership') {
+          if (event.change === 'banned' && event.userId === myUserId) {
+            // Removed from a room: say so, and drop what we cached of it.
+            const name = qc
+              .getQueryData<ChatSummary[]>(['chats'])
+              ?.find((c) => c.id === event.chatId)?.name;
+            notify(`You were removed from #${name ?? 'a room'}.`);
+            qc.removeQueries({ queryKey: ['messages', event.chatId] });
+            qc.removeQueries({ queryKey: ['members', event.chatId] });
+          }
           // Membership, roles, settings or invitations changed: refresh the lists.
           void qc.invalidateQueries({ queryKey: ['chats'] });
           void qc.invalidateQueries({ queryKey: ['roomInvites', event.chatId] });
+          void qc.invalidateQueries({ queryKey: ['roomBans', event.chatId] });
           void qc.invalidateQueries({ queryKey: ['members', event.chatId] });
           // History may have moved on while I was out of the room.
           void qc.invalidateQueries({ queryKey: ['messages', event.chatId] });
@@ -124,7 +140,7 @@ function useRealtime(): RealtimeStatus {
       stopTracking();
       client.stop();
     };
-  }, [qc]);
+  }, [qc, myUserId, notify]);
   return status;
 }
 
@@ -193,3 +209,13 @@ function AuthForm() {
     </form>
   );
 }
+
+const styles = {
+  notice: {
+    background: '#fff4e0',
+    border: '1px solid #f0c674',
+    borderRadius: 6,
+    padding: '6px 10px',
+    margin: '0 0 12px',
+  },
+} satisfies Record<string, CSSProperties>;

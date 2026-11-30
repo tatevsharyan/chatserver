@@ -36,7 +36,7 @@ export const ServerEvent = z.discriminatedUnion('type', [
   /**
    * Something about a chat's membership or settings changed; clients refetch
    * the affected lists. Sent to the chat's members and to the user concerned
-   * (`userId`): joined/left/role_changed name the member, invited/
+   * (`userId`): joined/left/role_changed/banned/unbanned name the member, invited/
    * invite_revoked/invite_declined the invitee, room_updated the owner.
    */
   z.object({
@@ -51,6 +51,8 @@ export const ServerEvent = z.discriminatedUnion('type', [
       'invite_revoked',
       'role_changed',
       'room_updated',
+      'banned',
+      'unbanned',
     ]),
   }),
   /** A client event was rejected. The connection stays open. */

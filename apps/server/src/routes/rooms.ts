@@ -8,12 +8,14 @@ import {
   type ChatResponse,
   type InvitationsResponse,
   type RoomCatalogResponse,
+  type RoomBansResponse,
   type RoomInvitesResponse,
   type ServerEvent,
 } from '@chat/shared';
 import type { FastifyInstance } from 'fastify';
 import { authOf, requireAuth } from '../auth/hooks.js';
 import {
+  assertCanBanFromRoom,
   assertCanGrantAdmin,
   assertCanInviteToRoom,
   assertCanJoinRoom,
@@ -25,17 +27,20 @@ import {
 } from '../chats/access.js';
 import { publishToChat } from '../chats/fanout.js';
 import {
+  banMember,
   createInvite,
   createRoom,
   deleteInvite,
   findUserByUsername,
   joinRoom,
   leaveRoom,
+  listBans,
   listInvitations,
   listRoomInvites,
   searchPublicRooms,
   setRole,
   toChatSummary,
+  unban,
   updateRoom,
 } from '../chats/rooms.js';
 import type { Db } from '../db/client.js';
@@ -182,6 +187,39 @@ export function roomRoutes(app: FastifyInstance, db: Db, registry: ConnectionReg
       throw new HttpError(404, 'invitation_not_found', 'No such invitation');
     }
     await announce(chat.id, userId, 'invite_revoked');
+    return reply.code(204).send();
+  });
+
+  // ---- bans (R7) ----
+
+  /** Remove = ban. Once the membership row is gone, fan-out, reads and posts all stop at once. */
+  app.post('/rooms/:id/bans/:userId', { preHandler: requireAuth }, async (request, reply) => {
+    const { id, userId } = parse(RoomUserParams, request.params);
+    const { user } = authOf(request);
+    const { chat } = await assertCanBanFromRoom(db, user, id, userId);
+    await banMember(db, chat.id, userId, user.id);
+    // The banned user's tabs get it via `userId`, so their client drops the room.
+    await announce(chat.id, userId, 'banned');
+    return reply.code(204).send();
+  });
+
+  app.get(
+    '/rooms/:id/bans',
+    { preHandler: requireAuth },
+    async (request): Promise<RoomBansResponse> => {
+      const { id } = parse(ChatIdParams, request.params);
+      const { chat } = await assertCanManageRoom(db, authOf(request).user, id, 'admin');
+      return { bans: await listBans(db, chat.id) };
+    },
+  );
+
+  app.delete('/rooms/:id/bans/:userId', { preHandler: requireAuth }, async (request, reply) => {
+    const { id, userId } = parse(RoomUserParams, request.params);
+    const { chat } = await assertCanManageRoom(db, authOf(request).user, id, 'admin');
+    if (!(await unban(db, chat.id, userId))) {
+      throw new HttpError(404, 'ban_not_found', 'That user is not banned');
+    }
+    await announce(chat.id, userId, 'unbanned');
     return reply.code(204).send();
   });
 }
