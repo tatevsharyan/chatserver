@@ -37,8 +37,16 @@ export const ChatSummary = z.object({
   name: z.string().nullable(),
   description: z.string().nullable(),
   visibility: z.enum(['public', 'private']).nullable(),
-  /** The caller's role in this chat. */
+  /** The caller's role in this chat (always `member` in a DM). */
   role: MemberRole,
+  /** DMs only. `peer` is null if the other account was deleted. */
+  dm: z
+    .object({
+      peer: z.object({ id: z.string().uuid(), username: z.string() }).nullable(),
+      /** R4/R5: friends and no ban either way. Otherwise the history is read-only. */
+      canPost: z.boolean(),
+    })
+    .nullable(),
 });
 export type ChatSummary = z.infer<typeof ChatSummary>;
 

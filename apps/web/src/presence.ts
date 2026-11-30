@@ -1,10 +1,23 @@
-import { ACTIVITY_THROTTLE_MS, type ChatMember, type PresenceStatus } from '@chat/shared';
+import {
+  ACTIVITY_THROTTLE_MS,
+  type ChatMember,
+  type FriendsResponse,
+  type PresenceStatus,
+} from '@chat/shared';
 import type { QueryClient } from '@tanstack/react-query';
 
 export const membersKey = (chatId: string) => ['members', chatId] as const;
 
-/** Applies a `presence` event to every loaded member list. */
+/** Applies a `presence` event to every loaded member list and the friends list. */
 export function applyPresence(qc: QueryClient, userId: string, status: PresenceStatus): void {
+  qc.setQueryData<FriendsResponse>(
+    ['friends'],
+    (data) =>
+      data && {
+        ...data,
+        friends: data.friends.map((f) => (f.user.id === userId ? { ...f, status } : f)),
+      },
+  );
   for (const [key, members] of qc.getQueriesData<ChatMember[]>({ queryKey: ['members'] })) {
     if (!members) continue;
     if (members.some((m) => m.user.id === userId)) {

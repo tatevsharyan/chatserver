@@ -1,11 +1,12 @@
 import type { PublicUser } from '@chat/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { api } from './api';
 import { CatalogPage } from './CatalogPage';
 import { ChatView } from './ChatView';
+import { ContactsPage } from './ContactsPage';
 import { CreateRoomModal } from './CreateRoomModal';
-import { MembersPanel } from './MembersPanel';
+import { MEMBERS_WIDTH, MembersPanel } from './MembersPanel';
 import { RoomActions } from './RoomActions';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
@@ -32,6 +33,10 @@ function SignedIn({ user }: { user: PublicUser }) {
   const [creating, setCreating] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [membersWidth, setMembersWidth] = useStoredNumber(
+    'chat.membersWidth',
+    MEMBERS_WIDTH.default,
+  );
 
   const logout = useMutation({
     mutationFn: api.logout,
@@ -43,17 +48,18 @@ function SignedIn({ user }: { user: PublicUser }) {
     },
   });
 
-  const openRoom = useCallback((chatId: string) => navigate({ page: 'room', chatId }), [navigate]);
+  /** Opens a room or a DM. */
+  const goToChat = useCallback((chatId: string) => navigate({ page: 'chat', chatId }), [navigate]);
   const openChat =
-    route.page === 'room' ? chats.data?.find((c) => c.id === route.chatId) : undefined;
+    route.page === 'chat' ? chats.data?.find((c) => c.id === route.chatId) : undefined;
 
   // Home → first room. A room we're no longer in (left, banned, bad link) → home.
   // Wait for a settled list, so a room joined a moment ago isn't bounced.
   useEffect(() => {
     if (!chats.data || chats.isFetching) return;
     if (route.page === 'home' && chats.data[0]) {
-      navigate({ page: 'room', chatId: chats.data[0].id }, true);
-    } else if (route.page === 'room' && !openChat) {
+      navigate({ page: 'chat', chatId: chats.data[0].id }, true);
+    } else if (route.page === 'chat' && !openChat) {
       navigate({ page: 'home' }, true);
     }
   }, [route, chats.data, chats.isFetching, openChat, navigate]);
@@ -66,7 +72,7 @@ function SignedIn({ user }: { user: PublicUser }) {
 
   const layoutClass = [
     'layout',
-    openChat ? '' : 'no-members',
+    openChat?.kind === 'room' ? '' : 'no-members',
     sidebarOpen ? 'sidebar-open' : '',
     membersOpen ? 'members-open' : '',
   ]
@@ -83,14 +89,14 @@ function SignedIn({ user }: { user: PublicUser }) {
         onSignOut={() => logout.mutate()}
         signingOut={logout.isPending}
       />
-      <div className={layoutClass}>
+      <div className={layoutClass} style={{ '--members-w': `${membersWidth}px` } as CSSProperties}>
         <Sidebar
           chats={chats.data ?? []}
-          route={route}
-          openChatId={openChat?.id}
-          onOpenRoom={openRoom}
+          openChat={openChat}
+          onOpenRoom={goToChat}
           onNewRoom={() => setCreating(true)}
           onBrowse={() => navigate({ page: 'rooms' })}
+          onContacts={() => navigate({ page: 'contacts' })}
         />
 
         <main className="center">
@@ -104,33 +110,31 @@ function SignedIn({ user }: { user: PublicUser }) {
           )}
           {chats.isError && <p className="error page">Could not load your rooms.</p>}
 
-          {route.page === 'room' && openChat && (
+          {route.page === 'chat' && openChat && (
             <ChatView
               key={openChat.id}
               chat={openChat}
               myUserId={user.id}
               actions={
-                <>
-                  <RoomActions chat={openChat} myUserId={user.id} />
-                  <button
-                    className="members-toggle"
-                    onClick={() => setMembersOpen(!membersOpen)}
-                    aria-pressed={membersOpen}
-                  >
-                    Members
-                  </button>
-                </>
+                openChat.kind === 'room' && (
+                  <>
+                    <RoomActions chat={openChat} myUserId={user.id} />
+                    <button
+                      className="members-toggle"
+                      onClick={() => setMembersOpen(!membersOpen)}
+                      aria-pressed={membersOpen}
+                    >
+                      Members
+                    </button>
+                  </>
+                )
               }
             />
           )}
           {route.page === 'rooms' && (
-            <CatalogPage onOpenRoom={openRoom} onNewRoom={() => setCreating(true)} />
+            <CatalogPage onOpenRoom={goToChat} onNewRoom={() => setCreating(true)} />
           )}
-          {route.page === 'contacts' && (
-            <Placeholder title="Contacts">
-              Friends, friend requests and direct messages arrive in step 10.
-            </Placeholder>
-          )}
+          {route.page === 'contacts' && <ContactsPage onOpenChat={goToChat} />}
           {route.page === 'sessions' && (
             <Placeholder title="Sessions">
               The list of signed-in browsers, with revoke, arrives in step 15.
@@ -150,7 +154,14 @@ function SignedIn({ user }: { user: PublicUser }) {
           )}
         </main>
 
-        {openChat && <MembersPanel chatId={openChat.id} myUserId={user.id} />}
+        {openChat?.kind === 'room' && (
+          <MembersPanel
+            chatId={openChat.id}
+            myUserId={user.id}
+            width={membersWidth}
+            onWidthChange={setMembersWidth}
+          />
+        )}
       </div>
 
       {creating && (
@@ -158,12 +169,36 @@ function SignedIn({ user }: { user: PublicUser }) {
           onClose={() => setCreating(false)}
           onCreated={(chatId) => {
             setCreating(false);
-            openRoom(chatId);
+            goToChat(chatId);
           }}
         />
       )}
     </div>
   );
+}
+
+/** A number kept in localStorage, e.g. a panel width. Falls back when storage is unavailable. */
+function useStoredNumber(key: string, fallback: number): [number, (n: number) => void] {
+  const [value, setValue] = useState(() => {
+    try {
+      const n = Number(localStorage.getItem(key));
+      return Number.isFinite(n) && n > 0 ? n : fallback;
+    } catch {
+      return fallback;
+    }
+  });
+  const set = useCallback(
+    (n: number) => {
+      setValue(n);
+      try {
+        localStorage.setItem(key, String(n));
+      } catch {
+        // Private mode or storage disabled: keep it for this tab only.
+      }
+    },
+    [key],
+  );
+  return [value, set];
 }
 
 function Placeholder({ title, children }: { title: string; children: string }) {

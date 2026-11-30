@@ -6,7 +6,8 @@ import { useCallback, useEffect, useState } from 'react';
  */
 export type Route =
   | { page: 'home' }
-  | { page: 'room'; chatId: string }
+  /** A room or a DM. */
+  | { page: 'chat'; chatId: string }
   | { page: 'rooms' }
   | { page: 'contacts' }
   | { page: 'sessions' };
@@ -16,9 +17,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/');
   switch (parts[0]) {
-    case 'room':
+    case 'chat':
+    case 'room': // links from before step 10
       return parts[1] && UUID.test(parts[1])
-        ? { page: 'room', chatId: parts[1] }
+        ? { page: 'chat', chatId: parts[1] }
         : { page: 'home' };
     case 'rooms':
       return { page: 'rooms' };
@@ -32,8 +34,8 @@ export function parseRoute(hash: string): Route {
 }
 
 export function routeHref(route: Route): string {
-  return route.page === 'room'
-    ? `#/room/${route.chatId}`
+  return route.page === 'chat'
+    ? `#/chat/${route.chatId}`
     : route.page === 'home'
       ? '#/'
       : `#/${route.page}`;

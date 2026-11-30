@@ -416,11 +416,18 @@ textarea {
 /* ---- members ---- */
 
 .members {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+}
+.members-scroll {
+  flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 8px 12px;
-  border-left: 1px solid var(--border);
-  background: var(--bg);
 }
 .members h2 {
   font-size: 13px;
@@ -435,8 +442,36 @@ textarea {
   gap: 6px;
   padding: 3px 0;
 }
+.member {
+  flex-wrap: wrap;
+}
 .member .badge {
   margin-left: auto;
+}
+.member-error {
+  flex-basis: 100%;
+  font-size: 12px;
+}
+.resize-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  z-index: 5;
+  touch-action: none;
+}
+.resize-handle:hover,
+.resize-handle:focus-visible,
+body.resizing .resize-handle {
+  background: var(--accent);
+  opacity: 0.35;
+  outline: none;
+}
+body.resizing {
+  cursor: col-resize;
+  user-select: none;
 }
 
 /* ---- modal ---- */
@@ -498,7 +533,7 @@ textarea {
     display: none;
   }
   .layout.members-open .members {
-    display: block;
+    display: flex;
     position: fixed;
     right: 0;
     top: var(--topbar-h);

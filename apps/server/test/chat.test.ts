@@ -92,6 +92,7 @@ describe('GET /chats', () => {
         description: null,
         visibility: 'public',
         role: 'owner',
+        dm: null,
       },
     ]);
 

@@ -4,6 +4,8 @@ import {
   ChatListResponse,
   ChatMembersResponse,
   ChatResponse,
+  FriendsResponse,
+  SendFriendRequestResponse,
   InvitationsResponse,
   RoomCatalogResponse,
   RoomBansResponse,
@@ -88,6 +90,21 @@ export const api = {
     request('DELETE', `/rooms/${chatId}/bans/${userId}`, () => undefined),
   roomBans: (chatId: string) =>
     request('GET', `/rooms/${chatId}/bans`, (d) => RoomBansResponse.parse(d).bans),
+  friends: () => request('GET', '/friends', (d) => FriendsResponse.parse(d)),
+  sendFriendRequest: (username: string, text: string) =>
+    request('POST', '/friend-requests', (d) => SendFriendRequestResponse.parse(d).result, {
+      username,
+      text,
+    }),
+  acceptFriendRequest: (id: string) =>
+    request('POST', `/friend-requests/${id}/accept`, () => undefined),
+  declineFriendRequest: (id: string) =>
+    request('POST', `/friend-requests/${id}/decline`, () => undefined),
+  cancelFriendRequest: (id: string) => request('DELETE', `/friend-requests/${id}`, () => undefined),
+  removeFriend: (userId: string) => request('DELETE', `/friends/${userId}`, () => undefined),
+  block: (userId: string) => request('POST', `/bans/${userId}`, () => undefined),
+  unblock: (userId: string) => request('DELETE', `/bans/${userId}`, () => undefined),
+  openDm: (userId: string) => request('POST', `/dms/${userId}`, (d) => ChatResponse.parse(d).chat),
   members: (chatId: string) =>
     request('GET', `/chats/${chatId}/members`, (d) => ChatMembersResponse.parse(d).members),
   /** Newest first; pass the oldest id you have as `before` for the previous page. */

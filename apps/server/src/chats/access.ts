@@ -10,6 +10,7 @@ import {
   type UserRow,
 } from '../db/schema.js';
 import { HttpError } from '../http/errors.js';
+import { canMessage, dmPeerId } from './social.js';
 
 /*
  * Every chat permission check goes through these helpers (CLAUDE.md, DESIGN.md §8).
@@ -70,13 +71,23 @@ export async function assertCanReadChat(
   return { chat, role };
 }
 
+/**
+ * Post in a chat: members of a room; in a DM, only while R4 holds (friends,
+ * no ban either way). A frozen DM stays readable (R5) but not writable.
+ */
 export async function assertCanPostInChat(
   db: Db,
   user: UserRow,
   chatId: string,
 ): Promise<ChatAccess> {
-  // Same as read for rooms; the DM freeze (R5) will differ in step 10.
-  return assertCanReadChat(db, user, chatId);
+  const access = await assertCanReadChat(db, user, chatId);
+  if (access.chat.kind === 'dm') {
+    const peer = dmPeerId(access.chat, user.id);
+    if (!peer || !(await canMessage(db, user.id, peer))) {
+      throw new HttpError(403, 'dm_read_only', 'You can no longer message this user');
+    }
+  }
+  return access;
 }
 
 /**

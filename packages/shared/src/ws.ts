@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { PublicUser } from './auth.js';
 import { Message } from './chat.js';
+import { FriendRequest } from './friends.js';
 import { PresenceStatus } from './presence.js';
 
 export const WS_PATH = '/ws';
@@ -53,6 +54,26 @@ export const ServerEvent = z.discriminatedUnion('type', [
       'room_updated',
       'banned',
       'unbanned',
+    ]),
+  }),
+  /** Someone sent you a friend request. */
+  z.object({ type: z.literal('friend.request'), request: FriendRequest }),
+  /**
+   * Your relationship with `userId` changed. Refetch contacts and chats (a DM
+   * may have become writable or read-only). A blocked user gets `removed`, not
+   * `blocked`: who blocked you stays private.
+   */
+  z.object({
+    type: z.literal('friend.update'),
+    userId: z.string().uuid(),
+    change: z.enum([
+      'requested',
+      'accepted',
+      'declined',
+      'cancelled',
+      'removed',
+      'blocked',
+      'unblocked',
     ]),
   }),
   /** A client event was rejected. The connection stays open. */

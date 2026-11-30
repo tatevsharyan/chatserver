@@ -13,6 +13,7 @@ import { ConnectionRegistry } from './realtime/registry.js';
 import { registerRealtime } from './realtime/ws.js';
 import { authRoutes } from './routes/auth.js';
 import { chatRoutes } from './routes/chats.js';
+import { friendRoutes } from './routes/friends.js';
 import { roomRoutes } from './routes/rooms.js';
 
 declare module 'fastify' {
@@ -64,6 +65,7 @@ export async function buildApp({ db, config, logger = true }: AppDeps): Promise<
   authRoutes(app, db, config, registry);
   chatRoutes(app, db, registry, presence);
   roomRoutes(app, db, registry);
+  friendRoutes(app, db, registry, presence);
 
   // Built web app (apps/web → apps/server/public). Absent in dev and tests.
   if (existsSync(config.PUBLIC_DIR)) {

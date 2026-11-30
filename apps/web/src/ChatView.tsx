@@ -1,7 +1,8 @@
 import { MESSAGE_MAX_BYTES, utf8Length, type ChatSummary, type Message } from '@chat/shared';
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from './api';
+import { PRESENCE_COLORS } from './MembersPanel';
 import { addMessage, flatten, messagesKey } from './messages';
 
 /** "At the bottom" if within this many px of it. */
@@ -76,11 +77,17 @@ export function ChatView({
     <section className="chat">
       <header className="chat-header">
         <div className="chat-title" title={chat.description ?? undefined}>
-          <strong>
-            {chat.visibility === 'private' ? '🔒 ' : '#'}
-            {chat.name}
-          </strong>{' '}
-          {chat.description && <span className="muted">{chat.description}</span>}
+          {chat.dm ? (
+            <DmTitle chat={chat} />
+          ) : (
+            <>
+              <strong>
+                {chat.visibility === 'private' ? '🔒 ' : '#'}
+                {chat.name}
+              </strong>{' '}
+              {chat.description && <span className="muted">{chat.description}</span>}
+            </>
+          )}
         </div>
         <div className="chat-actions">{actions}</div>
       </header>
@@ -88,7 +95,7 @@ export function ChatView({
       <div ref={scroller} onScroll={onScroll} className="scroller">
         {history.isFetchingNextPage && <p className="muted">Loading older messages…</p>}
         {history.data && !history.hasNextPage && list.length > 0 && (
-          <p className="muted">Start of #{chat.name}</p>
+          <p className="muted">Start of {chatLabel(chat)}</p>
         )}
         {history.isPending && <p className="muted">Loading…</p>}
         {history.isError && <p className="error">Could not load messages.</p>}
@@ -104,8 +111,40 @@ export function ChatView({
         </button>
       )}
 
-      <Composer chatId={chat.id} />
+      {chat.dm && !chat.dm.canPost ? (
+        <p className="composer muted" role="status">
+          You can’t message {chatLabel(chat)}: you’re no longer friends, or one of you blocked the
+          other. The history stays visible.
+        </p>
+      ) : (
+        <Composer chatId={chat.id} />
+      )}
     </section>
+  );
+}
+
+function chatLabel(chat: ChatSummary): string {
+  return chat.dm ? `@${chat.dm.peer?.username ?? 'deleted user'}` : `#${chat.name}`;
+}
+
+/** DM header: @peer with their presence while they're a friend. */
+function DmTitle({ chat }: { chat: ChatSummary }) {
+  const contacts = useQuery({ queryKey: ['friends'], queryFn: api.friends });
+  const peerId = chat.dm?.peer?.id;
+  const friend = contacts.data?.friends.find((f) => f.user.id === peerId);
+  return (
+    <>
+      {friend && (
+        <span
+          className="dot"
+          style={{ background: PRESENCE_COLORS[friend.status], marginRight: 6 }}
+          title={friend.status}
+        />
+      )}
+      <strong>{chatLabel(chat)}</strong>{' '}
+      {friend?.status === 'afk' && <span className="muted">AFK</span>}
+      {!chat.dm?.canPost && <span className="muted">read-only</span>}
+    </>
   );
 }
 

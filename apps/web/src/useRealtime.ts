@@ -17,6 +17,7 @@ export function useRealtime(myUserId: string, notify: (text: string) => void): R
         if (s !== 'open') return;
         // Presence is only pushed on change, so take a fresh snapshot on every open.
         void qc.invalidateQueries({ queryKey: ['members'] });
+        void qc.invalidateQueries({ queryKey: ['friends'] });
         // Reconnected: events may have been missed while offline, so reload.
         if (wasOpen) {
           for (const key of ['messages', 'chats', 'invites', 'catalog']) {
@@ -28,7 +29,11 @@ export function useRealtime(myUserId: string, notify: (text: string) => void): R
       onEvent: (event) => {
         if (event.type === 'message.new') addMessage(qc, event.message);
         else if (event.type === 'presence') applyPresence(qc, event.userId, event.status);
-        else if (event.type === 'membership') {
+        else if (event.type === 'friend.request' || event.type === 'friend.update') {
+          // Contacts changed; a DM may have become writable or read-only (R4/R5).
+          void qc.invalidateQueries({ queryKey: ['friends'] });
+          void qc.invalidateQueries({ queryKey: ['chats'] });
+        } else if (event.type === 'membership') {
           if (event.change === 'banned' && event.userId === myUserId) {
             // Removed from a room: say so, and drop what we cached of it.
             const name = qc

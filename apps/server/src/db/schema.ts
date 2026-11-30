@@ -4,6 +4,7 @@ import {
   bigint,
   bigserial,
   boolean,
+  check,
   index,
   pgEnum,
   pgTable,
@@ -75,10 +76,24 @@ export const chats = pgTable(
     description: text('description'),
     visibility: roomVisibility('visibility'),
     ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'cascade' }),
+    // DMs only: the two people, stored with dm_user_a < dm_user_b. Set null if
+    // an account is deleted, so the other person keeps the history (Q5).
+    dmUserA: uuid('dm_user_a').references(() => users.id, { onDelete: 'set null' }),
+    dmUserB: uuid('dm_user_b').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  // Room names are unique regardless of case (R1).
-  (t) => [uniqueIndex('chats_name_lower_key').on(sql`lower(${t.name})`)],
+  (t) => [
+    // Room names are unique regardless of case (R1).
+    uniqueIndex('chats_name_lower_key').on(sql`lower(${t.name})`),
+    // One DM per pair.
+    uniqueIndex('chats_dm_pair_key').on(t.dmUserA, t.dmUserB),
+    check(
+      'chats_kind_columns',
+      sql`(${t.kind} = 'room' and ${t.name} is not null and ${t.dmUserA} is null and ${t.dmUserB} is null)
+       or (${t.kind} = 'dm' and ${t.name} is null and ${t.ownerId} is null and ${t.visibility} is null)`,
+    ),
+    check('chats_dm_order', sql`${t.dmUserA} < ${t.dmUserB}`),
+  ],
 );
 
 export type ChatRow = typeof chats.$inferSelect;
@@ -167,3 +182,62 @@ export const messages = pgTable(
 );
 
 export type MessageRow = typeof messages.$inferSelect;
+
+/** Pending friend requests. Accepting turns one into a friendship row. */
+export const friendRequests = pgTable(
+  'friend_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    fromId: uuid('from_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    toId: uuid('to_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    text: text('text'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('friend_requests_pair_key').on(t.fromId, t.toId),
+    index('friend_requests_to_id_idx').on(t.toId),
+    check('friend_requests_not_self', sql`${t.fromId} <> ${t.toId}`),
+  ],
+);
+
+/** One row per friendship, stored with user_a < user_b. */
+export const friendships = pgTable(
+  'friendships',
+  {
+    userA: uuid('user_a')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    userB: uuid('user_b')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userA, t.userB] }),
+    index('friendships_user_b_idx').on(t.userB),
+    check('friendships_order', sql`${t.userA} < ${t.userB}`),
+  ],
+);
+
+/** User-to-user bans (R4, R5). Directional: blocker → blocked. */
+export const userBans = pgTable(
+  'user_bans',
+  {
+    blockerId: uuid('blocker_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    blockedId: uuid('blocked_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.blockerId, t.blockedId] }),
+    index('user_bans_blocked_id_idx').on(t.blockedId),
+    check('user_bans_not_self', sql`${t.blockerId} <> ${t.blockedId}`),
+  ],
+);

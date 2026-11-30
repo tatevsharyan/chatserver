@@ -8,7 +8,7 @@ import type {
   RoomInvite,
   UpdateRoomRequest,
 } from '@chat/shared';
-import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { z } from 'zod';
 import type { Db } from '../db/client.js';
@@ -18,6 +18,7 @@ import {
   chats,
   roomBans,
   roomInvites,
+  userBans,
   users,
   type ChatRow,
   type MemberRole,
@@ -25,13 +26,18 @@ import {
 } from '../db/schema.js';
 import { HttpError } from '../http/errors.js';
 import type { PresenceTracker } from '../realtime/presence.js';
+import { canMessage, dmPeerId, friendIdsOf } from './social.js';
 
 const CATALOG_LIMIT = 50;
 
 const ROOM_NAME_TAKEN = () =>
   new HttpError(409, 'room_name_taken', 'A room with this name already exists');
 
-export function toChatSummary(chat: ChatRow, role: MemberRole): ChatSummary {
+export function toChatSummary(
+  chat: ChatRow,
+  role: MemberRole,
+  dm: ChatSummary['dm'] = null,
+): ChatSummary {
   return {
     id: chat.id,
     kind: chat.kind,
@@ -39,10 +45,23 @@ export function toChatSummary(chat: ChatRow, role: MemberRole): ChatSummary {
     description: chat.description,
     visibility: chat.visibility,
     role,
+    dm,
   };
 }
 
+/** Peer and R4/R5 write state of one DM, as seen by `me`. */
+export async function dmInfo(db: Db, chat: ChatRow, me: string): Promise<ChatSummary['dm']> {
+  const peerId = dmPeerId(chat, me);
+  if (!peerId) return { peer: null, canPost: false };
+  const [peer] = await db
+    .select({ id: users.id, username: users.username })
+    .from(users)
+    .where(eq(users.id, peerId));
+  return { peer: peer ?? null, canPost: !!peer && (await canMessage(db, me, peerId)) };
+}
+
 /** The caller's rooms (and, from step 10, DMs), by name. */
+/** The caller's rooms and DMs. DMs carry the peer and whether posting is allowed (R4/R5). */
 export async function listMyChats(db: Db, userId: string): Promise<ChatSummary[]> {
   const rows = await db
     .select({ chat: chats, role: chatMembers.role })
@@ -50,7 +69,36 @@ export async function listMyChats(db: Db, userId: string): Promise<ChatSummary[]
     .innerJoin(chats, eq(chats.id, chatMembers.chatId))
     .where(eq(chatMembers.userId, userId))
     .orderBy(asc(sql`lower(${chats.name})`));
-  return rows.map((r) => toChatSummary(r.chat, r.role));
+
+  // DM peers, friends and bans in three queries, not three per DM.
+  const peerIds = rows
+    .filter((r) => r.chat.kind === 'dm')
+    .map((r) => dmPeerId(r.chat, userId))
+    .filter((id): id is string => !!id);
+  const peers = new Map<string, { id: string; username: string }>();
+  const banned = new Set<string>();
+  let friends = new Set<string>();
+  if (peerIds.length) {
+    const found = await db
+      .select({ id: users.id, username: users.username })
+      .from(users)
+      .where(inArray(users.id, peerIds));
+    for (const p of found) peers.set(p.id, p);
+    friends = new Set(await friendIdsOf(db, userId));
+    const bans = await db
+      .select({ blocker: userBans.blockerId, blocked: userBans.blockedId })
+      .from(userBans)
+      .where(or(eq(userBans.blockerId, userId), eq(userBans.blockedId, userId)));
+    for (const b of bans) banned.add(b.blocker === userId ? b.blocked : b.blocker);
+  }
+
+  return rows.map(({ chat, role }) => {
+    if (chat.kind !== 'dm') return toChatSummary(chat, role);
+    const peerId = dmPeerId(chat, userId);
+    const peer = (peerId && peers.get(peerId)) || null;
+    const canPost = !!peer && friends.has(peer.id) && !banned.has(peer.id);
+    return toChatSummary(chat, role, { peer, canPost });
+  });
 }
 
 export async function createRoom(
@@ -212,15 +260,19 @@ export async function listMembers(
  * share (friends join the audience in step 10). Includes the user.
  */
 export async function presenceAudience(db: Db, userId: string): Promise<string[]> {
-  const mine = db
+  // Rooms only: a DM implies friendship while it's writable, and a frozen DM
+  // (unfriended or banned, R5) must not keep leaking presence.
+  const myRooms = db
     .select({ chatId: chatMembers.chatId })
     .from(chatMembers)
-    .where(eq(chatMembers.userId, userId));
+    .innerJoin(chats, eq(chats.id, chatMembers.chatId))
+    .where(and(eq(chatMembers.userId, userId), eq(chats.kind, 'room')));
   const rows = await db
     .selectDistinct({ userId: chatMembers.userId })
     .from(chatMembers)
-    .where(sql`${chatMembers.chatId} in ${mine}`);
+    .where(sql`${chatMembers.chatId} in ${myRooms}`);
   const ids = new Set(rows.map((r) => r.userId));
+  for (const id of await friendIdsOf(db, userId)) ids.add(id);
   ids.add(userId);
   return [...ids];
 }

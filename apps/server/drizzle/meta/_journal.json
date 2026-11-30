@@ -29,6 +29,13 @@
       "when": 1795989104656,
       "tag": "0003_rooms",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796042535337,
+      "tag": "0004_friends_dms",
+      "breakpoints": true
     }
   ]
 }

@@ -21,6 +21,7 @@ Smoke tests against the running stack (optional base URL argument):
 - `node scripts/smoke-rooms.mjs`: create, catalog search, join/leave, owner can't leave, private room invitations (Node 22+)
 - `node scripts/smoke-roles.mjs`: make/remove admin (never the owner), owner-only settings, invitation list and revoke (Node 22+)
 - `node scripts/smoke-bans.mjs`: remove = ban, live effect on every tab, ban list, no rejoin until unbanned (Node 22+)
+- `node scripts/smoke-friends.mjs`: friend request → accept, DMs only between friends (R4), a user ban freezes the DM (R5) (Node 22+)
 - `node scripts/smoke-chat.mjs`: send → live delivery, history paging, offline messages (Node 22+)
 - `node scripts/smoke-presence.mjs`: online/offline across tabs, logout, members endpoint; `SMOKE_AFK=1` also waits ~65 s for AFK (Node 22+)
 

@@ -2,30 +2,33 @@ import type { ChatSummary } from '@chat/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from './api';
-import type { Route } from './route';
+import { useOpenDm } from './dm';
+import { PRESENCE_COLORS } from './MembersPanel';
 
 interface Props {
   chats: ChatSummary[];
-  route: Route;
-  /** The room shown in the centre, if any. */
-  openChatId: string | undefined;
+  /** The room or DM shown in the centre, if any. */
+  openChat: ChatSummary | undefined;
   onOpenRoom: (chatId: string) => void;
   onNewRoom: () => void;
   onBrowse: () => void;
+  onContacts: () => void;
 }
 
 /**
  * Invitations, then two accordion sections: Rooms and Contacts. While a room
- * is open, Rooms is expanded and Contacts collapsed (DMs reverse this in step 10).
+ * is open, Rooms is expanded and Contacts collapsed; a DM reverses that.
  * The user can still toggle either by hand.
  */
-export function Sidebar({ chats, route, openChatId, onOpenRoom, onNewRoom, onBrowse }: Props) {
+export function Sidebar({ chats, openChat, onOpenRoom, onNewRoom, onBrowse, onContacts }: Props) {
   const rooms = chats.filter((c) => c.kind === 'room');
-  const [open, setOpen] = useState({ rooms: true, contacts: false });
-  const inRoom = route.page === 'room';
+  const openChatId = openChat?.id;
+  const [open, setOpen] = useState({ rooms: true, contacts: true });
+  const openKind = openChat?.kind;
   useEffect(() => {
-    if (inRoom) setOpen({ rooms: true, contacts: false });
-  }, [inRoom]);
+    if (openKind === 'room') setOpen({ rooms: true, contacts: false });
+    if (openKind === 'dm') setOpen({ rooms: false, contacts: true });
+  }, [openKind, openChatId]);
 
   return (
     <aside className="sidebar">
@@ -66,9 +69,12 @@ export function Sidebar({ chats, route, openChatId, onOpenRoom, onNewRoom, onBro
         open={open.contacts}
         onToggle={() => setOpen({ ...open, contacts: !open.contacts })}
       >
-        <p className="muted" style={{ padding: '0 8px' }}>
-          Friends and direct messages arrive in step 10.
-        </p>
+        <Contacts
+          chats={chats}
+          openChatId={openChatId}
+          onOpenChat={onOpenRoom}
+          onContacts={onContacts}
+        />
       </Section>
 
       <div className="sidebar-foot">
@@ -78,6 +84,74 @@ export function Sidebar({ chats, route, openChatId, onOpenRoom, onNewRoom, onBro
         <button onClick={onBrowse}>Browse</button>
       </div>
     </aside>
+  );
+}
+
+/** Friends (click to open the DM), then old DMs that are read-only now (R5). */
+function Contacts({
+  chats,
+  openChatId,
+  onOpenChat,
+  onContacts,
+}: {
+  chats: ChatSummary[];
+  openChatId: string | undefined;
+  onOpenChat: (chatId: string) => void;
+  onContacts: () => void;
+}) {
+  const contacts = useQuery({ queryKey: ['friends'], queryFn: api.friends });
+  const openDm = useOpenDm(onOpenChat);
+  const friends = contacts.data?.friends ?? [];
+  const friendIds = new Set(friends.map((f) => f.user.id));
+  const frozen = chats.filter(
+    (c) => c.kind === 'dm' && !(c.dm?.peer && friendIds.has(c.dm.peer.id)),
+  );
+  const incoming = contacts.data?.incoming.length ?? 0;
+
+  return (
+    <>
+      {incoming > 0 && (
+        <button className="room-link" onClick={onContacts}>
+          <span className="badge">{incoming}</span> friend request{incoming === 1 ? '' : 's'}
+        </button>
+      )}
+      {contacts.data && friends.length === 0 && frozen.length === 0 && (
+        <p className="muted" style={{ padding: '0 8px' }}>
+          No contacts yet.{' '}
+          <button className="link" onClick={onContacts}>
+            Add a friend
+          </button>
+        </p>
+      )}
+      {openDm.error && <p className="error">{openDm.error.message}</p>}
+      <ul className="plain-list">
+        {friends.map((f) => (
+          <li key={f.user.id}>
+            <button
+              className={`room-link${f.dmChatId && f.dmChatId === openChatId ? ' selected' : ''}`}
+              onClick={() => (f.dmChatId ? onOpenChat(f.dmChatId) : openDm.mutate(f.user.id))}
+              disabled={openDm.isPending}
+              title={f.status}
+            >
+              <span className="dot" style={{ background: PRESENCE_COLORS[f.status] }} />
+              {f.user.username}
+            </button>
+          </li>
+        ))}
+        {frozen.map((c) => (
+          <li key={c.id}>
+            <button
+              className={`room-link muted${c.id === openChatId ? ' selected' : ''}`}
+              onClick={() => onOpenChat(c.id)}
+              title="Read-only: you're no longer friends, or one of you blocked the other"
+            >
+              <span className="dot" style={{ background: 'transparent', border: '1px solid' }} />
+              {c.dm?.peer?.username ?? 'deleted user'}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
