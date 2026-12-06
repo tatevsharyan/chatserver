@@ -1,10 +1,11 @@
 import { ClientEvent, WS_PATH } from '@chat/shared';
 import fastifyWebsocket from '@fastify/websocket';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { authOf, requireAuth } from '../auth/hooks.js';
 import { toPublicUser } from '../auth/users.js';
 import type { Config } from '../config.js';
 import { HttpError } from '../http/errors.js';
+import { originAllowed } from '../http/origin.js';
 import type { PresenceTracker } from './presence.js';
 import type { Connection, ConnectionRegistry } from './registry.js';
 
@@ -31,22 +32,6 @@ export function heartbeat(registry: ConnectionRegistry): void {
     }
     conn.alive = false;
     conn.socket.ping();
-  }
-}
-
-/**
- * Blocks cross-site WebSocket hijacking. Browsers always send Origin on a WS
- * handshake. SameSite=Lax doesn't help here: other ports on the same host
- * count as the same site. Clients without Origin (curl, Node) are not browsers
- * and can't ride a victim's cookie.
- */
-function originAllowed(request: FastifyRequest, allowed: readonly string[]): boolean {
-  const origin = request.headers.origin;
-  if (!origin) return true;
-  try {
-    return new URL(origin).host === request.headers.host || allowed.includes(origin);
-  } catch {
-    return false;
   }
 }
 

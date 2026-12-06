@@ -241,3 +241,37 @@ export const userBans = pgTable(
     check('user_bans_not_self', sql`${t.blockerId} <> ${t.blockedId}`),
   ],
 );
+
+/**
+ * Files attached to messages (DESIGN.md §9). The bytes live on the files
+ * volume at <FILES_DIR>/<chat_id>/<id>; `storage_path` is that path relative
+ * to FILES_DIR. Rows go with their message and chat; the files on disk are
+ * removed only with the chat (R9, step 14), never when access is lost (R8).
+ */
+export const attachments = pgTable(
+  'attachments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    messageId: bigint('message_id', { mode: 'number' })
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    chatId: uuid('chat_id')
+      .notNull()
+      .references(() => chats.id, { onDelete: 'cascade' }),
+    uploaderId: uuid('uploader_id').references(() => users.id, { onDelete: 'set null' }),
+    originalName: text('original_name').notNull(),
+    // Sniffed from the bytes, not taken from the client.
+    mime: text('mime').notNull(),
+    sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
+    isImage: boolean('is_image').notNull(),
+    comment: text('comment'),
+    storagePath: text('storage_path').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('attachments_message_id_idx').on(t.messageId),
+    index('attachments_chat_id_idx').on(t.chatId),
+  ],
+);
+
+export type AttachmentRow = typeof attachments.$inferSelect;

@@ -14,7 +14,7 @@ const ConfigSchema = z.object({
   COOKIE_SECURE: bool.default('false'),
   SEED_DEMO_USERS: bool.default('true'),
   /**
-   * Extra browser origins allowed to open the WebSocket, comma-separated
+   * Extra browser origins allowed to open the WebSocket and upload files, comma-separated
    * (e.g. "https://chat.example.com"). Same-host origins are always allowed.
    */
   WS_ALLOWED_ORIGINS: z

@@ -12,10 +12,20 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: {
+    // Every API path the client calls. Pages use hash routes (#/…), so none
+    // of these collide with the app's own URLs.
     proxy: {
       '/health': API,
       '/auth': API,
       '/me': API,
+      '/chats': API,
+      '/rooms': API,
+      '/invites': API,
+      '/friends': API,
+      '/friend-requests': API,
+      '/bans': API,
+      '/dms': API,
+      '/files': API,
       '/ws': { target: API, ws: true },
     },
   },

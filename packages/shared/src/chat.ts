@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Attachment } from './files.js';
 import { MemberRole } from './rooms.js';
 
 /** DESIGN.md §7: message text is at most 3 KB of UTF-8. */
@@ -26,12 +27,26 @@ export function utf8Length(s: string): number {
   return bytes;
 }
 
-export const messageBodySchema = z
+/** Text up to MESSAGE_MAX_BYTES of UTF-8; may be empty or blank. */
+export const messageTextSchema = z
   .string()
   // Cheap pre-check: every UTF-16 unit is at least one UTF-8 byte.
   .max(MESSAGE_MAX_BYTES, `At most ${MESSAGE_MAX_BYTES} bytes`)
-  .refine((s) => utf8Length(s) <= MESSAGE_MAX_BYTES, `At most ${MESSAGE_MAX_BYTES} bytes`)
-  .refine((s) => s.trim().length > 0, 'Message is empty');
+  .refine((s) => utf8Length(s) <= MESSAGE_MAX_BYTES, `At most ${MESSAGE_MAX_BYTES} bytes`);
+
+/** A text message's body: non-empty unless a file is attached (§7). */
+export const messageBodySchema = messageTextSchema.refine(
+  (s) => s.trim().length > 0,
+  'Message is empty',
+);
+
+/** Text fields of a multipart (file) message. The comment goes on the attachment. */
+export const FileMessageFields = z.object({
+  comment: messageTextSchema
+    .transform((s) => s.trim() || null)
+    .nullable()
+    .default(null),
+});
 
 export const ChatSummary = z.object({
   id: z.string().uuid(),
@@ -67,7 +82,9 @@ export const Message = z.object({
   chatId: z.string().uuid(),
   /** null once the author deleted their account. */
   author: z.object({ id: z.string().uuid(), username: z.string() }).nullable(),
+  /** Empty for a file-only message; the file's comment is on the attachment. */
   body: z.string(),
+  attachments: z.array(Attachment),
   replyToId: z.number().int().nullable(),
   editedAt: z.string().nullable(),
   createdAt: z.string(),

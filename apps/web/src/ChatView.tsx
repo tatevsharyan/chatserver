@@ -1,17 +1,11 @@
-import { MESSAGE_MAX_BYTES, utf8Length, type ChatSummary, type Message } from '@chat/shared';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from 'react';
+import type { ChatSummary, Message } from '@chat/shared';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from './api';
 import { PRESENCE_COLORS } from './MembersPanel';
-import { addMessage, flatten, messagesKey } from './messages';
+import { Attachments } from './Attachments';
+import { Composer, type ComposerHandle } from './Composer';
+import { flatten, messagesKey } from './messages';
 import { clearUnread, isReading, setViewing } from './unread';
 
 /** Wait this long before telling the server, so fast scrolling sends one request. */
@@ -41,6 +35,9 @@ export function ChatView({
     staleTime: Infinity,
   });
   const list = flatten(history.data);
+  const composer = useRef<ComposerHandle>(null);
+  const [dragging, setDragging] = useState(false);
+  const canPost = !chat.dm || chat.dm.canPost;
 
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -145,7 +142,24 @@ export function ChatView({
   };
 
   return (
-    <section className="chat">
+    <section
+      className={`chat${dragging ? ' dragging' : ''}`}
+      // Drop files anywhere on the chat: same path as 📎 and paste.
+      onDragOver={(e) => {
+        if (!canPost || !e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (!canPost) return;
+        e.preventDefault();
+        setDragging(false);
+        composer.current?.addFiles(Array.from(e.dataTransfer.files));
+      }}
+    >
       <header className="chat-header">
         <div className="chat-title" title={chat.description ?? undefined}>
           {chat.dm ? (
@@ -189,13 +203,13 @@ export function ChatView({
         </button>
       )}
 
-      {chat.dm && !chat.dm.canPost ? (
+      {!canPost ? (
         <p className="composer muted" role="status">
           You can’t message {chatLabel(chat)}: you’re no longer friends, or one of you blocked the
           other. The history stays visible.
         </p>
       ) : (
-        <Composer chatId={chat.id} />
+        <Composer ref={composer} chatId={chat.id} />
       )}
     </section>
   );
@@ -235,56 +249,8 @@ function MessageRow({ message }: { message: Message }) {
     <div className="message">
       <strong>{message.author?.username ?? 'deleted user'}</strong>{' '}
       <span className="muted">{time}</span>
-      <div className="body">{message.body}</div>
-    </div>
-  );
-}
-
-function Composer({ chatId }: { chatId: string }) {
-  const qc = useQueryClient();
-  const [text, setText] = useState('');
-  const bytes = utf8Length(text);
-  const tooLong = bytes > MESSAGE_MAX_BYTES;
-  const blank = text.trim().length === 0;
-
-  const send = useMutation({
-    mutationFn: (body: string) => api.send(chatId, body),
-    onSuccess: (message) => {
-      addMessage(qc, message);
-      setText('');
-    },
-  });
-
-  const submit = () => {
-    if (!blank && !tooLong && !send.isPending) send.mutate(text);
-  };
-
-  // Enter sends, Shift+Enter adds a line. Don't send mid-IME composition.
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      submit();
-    }
-  };
-
-  return (
-    <div className="composer">
-      <textarea
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={onKeyDown}
-        placeholder="Message (Enter to send, Shift+Enter for a new line)"
-        rows={3}
-      />
-      <div className="composer-bar">
-        <span className={tooLong ? 'error' : 'muted'}>
-          {bytes > MESSAGE_MAX_BYTES * 0.8 ? `${bytes} / ${MESSAGE_MAX_BYTES} bytes` : ''}
-        </span>
-        {send.isError && <span className="error">{send.error.message}</span>}
-        <button className="primary" onClick={submit} disabled={blank || tooLong || send.isPending}>
-          Send
-        </button>
-      </div>
+      {message.body && <div className="body">{message.body}</div>}
+      <Attachments files={message.attachments} />
     </div>
   );
 }

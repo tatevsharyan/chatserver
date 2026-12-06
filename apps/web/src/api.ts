@@ -16,6 +16,7 @@ import {
   HistoryResponse,
   SendMessageResponse,
   type LoginRequest,
+  type Message,
   type RegisterRequest,
 } from '@chat/shared';
 
@@ -116,6 +117,48 @@ export const api = {
   openDm: (userId: string) => request('POST', `/dms/${userId}`, (d) => ChatResponse.parse(d).chat),
   markRead: (chatId: string, messageId: number) =>
     request('POST', `/chats/${chatId}/read`, (d) => MarkReadResponse.parse(d), { messageId }),
+  /**
+   * Sends one file as a message (multipart). XHR, not fetch, for upload
+   * progress. `comment` is the text typed with the file.
+   */
+  sendFile: (
+    chatId: string,
+    file: File,
+    comment: string,
+    onProgress?: (fraction: number) => void,
+  ): Promise<Message> =>
+    new Promise((resolve, reject) => {
+      const form = new FormData();
+      form.append('comment', comment); // fields before the file: read first by the server
+      form.append('file', file, file.name);
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `/chats/${chatId}/messages`);
+      xhr.withCredentials = true;
+      xhr.responseType = 'json';
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) onProgress?.(e.loaded / e.total);
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(SendMessageResponse.parse(xhr.response).message);
+        } else {
+          const body = ApiError.safeParse(xhr.response);
+          reject(
+            new ApiRequestError(
+              xhr.status,
+              body.success
+                ? body.data
+                : { error: 'upload_failed', message: `Upload failed (${xhr.status})` },
+            ),
+          );
+        }
+      };
+      xhr.onerror = () =>
+        reject(
+          new ApiRequestError(0, { error: 'network', message: 'Upload failed: network error' }),
+        );
+      xhr.send(form);
+    }),
   members: (chatId: string) =>
     request('GET', `/chats/${chatId}/members`, (d) => ChatMembersResponse.parse(d).members),
   /** Newest first; pass the oldest id you have as `before` for the previous page. */

@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
+import fastifyMultipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { sql } from 'drizzle-orm';
-import type { HealthResponse } from '@chat/shared';
+import { FILE_MAX_BYTES, type HealthResponse } from '@chat/shared';
 import { registerAuth } from './auth/hooks.js';
 import type { Config } from './config.js';
 import type { Db } from './db/client.js';
@@ -34,12 +35,17 @@ export interface AppDeps {
 export async function buildApp({ db, config, logger = true }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger });
 
-  // Accept only JSON (and, later, multipart) bodies. A cross-site <form> can send
+  // Accept only JSON and multipart bodies. A cross-site <form> can send
   // text/plain without a CORS preflight, so that parser is removed.
   app.removeContentTypeParser('text/plain');
 
   registerErrorHandler(app);
   await registerAuth(app, db, config);
+  // File messages (DESIGN.md §9). Hard caps here; the image/file limits are
+  // enforced per kind while streaming (chats/files.ts).
+  await app.register(fastifyMultipart, {
+    limits: { fileSize: FILE_MAX_BYTES, files: 1, fields: 4, fieldSize: 16 * 1024, parts: 6 },
+  });
 
   const registry = new ConnectionRegistry();
   // Presence goes to everyone who shares a chat with the user (§6). The
@@ -63,7 +69,7 @@ export async function buildApp({ db, config, logger = true }: AppDeps): Promise<
   });
 
   authRoutes(app, db, config, registry);
-  chatRoutes(app, db, registry, presence);
+  chatRoutes(app, db, registry, presence, config);
   roomRoutes(app, db, registry);
   friendRoutes(app, db, registry, presence);
 

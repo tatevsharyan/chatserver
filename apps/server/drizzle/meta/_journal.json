@@ -43,6 +43,13 @@
       "when": 1796043770286,
       "tag": "0005_unread_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796582250888,
+      "tag": "0006_attachments",
+      "breakpoints": true
     }
   ]
 }
