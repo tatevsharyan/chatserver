@@ -120,6 +120,7 @@ export const Composer = forwardRef<
     });
 
   const send = useMutation({
+    meta: { inlineError: true },
     mutationFn: async () => {
       const replyToId = replyingTo?.id;
       if (pending.length === 0) return [await api.send(chatId, text, replyToId)];

@@ -2,19 +2,24 @@ import type { ChatSummary } from '@chat/shared';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from './api';
+import { LoadError } from './LoadError';
 import { PRESENCE_COLORS } from './MembersPanel';
 import { Composer, type ComposerHandle } from './Composer';
 import { MessageRow, type MessagePermissions } from './MessageRow';
-import { flatten, messagesKey } from './messages';
+import { flatten, messagesKey, type MessagesData } from './messages';
+import { firstUnreadId as findFirstUnread, isAtBottom, onArrival, pillLabel } from './scroll';
+import { toast } from './toast';
 import { clearUnread, isReading, setViewing } from './unread';
 
 /** Wait this long before telling the server, so fast scrolling sends one request. */
 const MARK_READ_DEBOUNCE_MS = 500;
 
-/** "At the bottom" if within this many px of it. */
-const BOTTOM_SLACK_PX = 40;
 /** Start loading the previous page this close to the top. */
 const TOP_LOAD_PX = 150;
+/** "Jump to original" loads at most this many older pages looking for it. */
+const JUMP_MAX_PAGES = 10;
+
+const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
 export function ChatView({
   chat,
@@ -44,33 +49,25 @@ export function ChatView({
   };
   const [editingId, setEditingId] = useState<number | null>(null);
 
-  /** Scrolls to a message (e.g. a reply's original) and flashes it, if it's loaded. */
-  const jumpTo = (messageId: number) => {
-    const el = document.getElementById(`msg-${messageId}`);
-    if (!el) return; // older than what's loaded: the quote's text has to do
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    el.classList.remove('flash');
-    void el.offsetWidth; // restart the animation
-    el.classList.add('flash');
-  };
-
+  const qc = useQueryClient();
   const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
-  const [unseen, setUnseen] = useState(false);
+  /** New messages from others that arrived while scrolled up (the pill). */
+  const [unseen, setUnseen] = useState(0);
+  /** Newest message id already handled; null until the first positioning. */
+  const seenNewest = useRef<number | null>(null);
   // Remembered just before an older page is requested, to keep the view still.
-  const beforePrepend = useRef<{ height: number; top: number } | null>(null);
+  const beforePrepend = useRef<{ height: number; top: number; firstId: number } | null>(null);
+  const loadingOlder = useRef(false);
   const firstId = list[0]?.id;
   const last = list.at(-1);
 
   // ---- read marker (unread badges) ----
-  const qc = useQueryClient();
   // Where the "New" divider goes: my marker when the chat was opened, if
   // anything was unread then. It stays put until I leave the chat.
   const [dividerAfter] = useState(() => (chat.unread > 0 ? (chat.lastReadMessageId ?? 0) : null));
-  const firstUnreadId =
-    dividerAfter === null
-      ? undefined
-      : list.find((m) => m.id > dividerAfter && m.author?.id !== myUserId)?.id;
+  const firstUnreadId = findFirstUnread(list, dividerAfter, myUserId, history.hasNextPage);
   const newestId = useRef<number | undefined>(undefined);
   newestId.current = last?.id;
   const markedUpTo = useRef(chat.lastReadMessageId ?? 0);
@@ -118,41 +115,129 @@ export function ChatView({
     };
   }, [maybeMarkRead, sendRead]);
 
+  // ---- scrolling (R12) ----
+  const updateAtBottom = () => {
+    const el = scroller.current;
+    if (!el) return;
+    atBottom.current = isAtBottom(el);
+    if (atBottom.current) setUnseen(0);
+  };
+
   const scrollToBottom = () => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
     atBottom.current = true;
-    setUnseen(false);
+    setUnseen(0);
     maybeMarkRead();
+  };
+
+  /** Loads the previous page, keeping the view still. Resolves when it has arrived. */
+  const loadOlder = async () => {
+    const data = qc.getQueryData<MessagesData>(messagesKey(chat.id));
+    const oldest = flatten(data)[0];
+    if (loadingOlder.current || !oldest || !data?.pages.at(-1)?.hasMore) return;
+    const el = scroller.current;
+    if (el)
+      beforePrepend.current = { height: el.scrollHeight, top: el.scrollTop, firstId: oldest.id };
+    loadingOlder.current = true;
+    try {
+      await history.fetchNextPage();
+    } finally {
+      loadingOlder.current = false;
+    }
   };
 
   // Older page prepended: keep the same messages under the user's eyes.
   useLayoutEffect(() => {
     const el = scroller.current;
     const saved = beforePrepend.current;
-    if (!el || !saved) return;
+    if (!el || !saved || firstId === undefined || firstId >= saved.firstId) return;
     el.scrollTop = el.scrollHeight - saved.height + saved.top;
     beforePrepend.current = null;
   }, [firstId]);
 
-  // New message at the end: follow it only if the user is at the bottom or
-  // sent it; otherwise show a pill (R12: no forced autoscroll).
+  // The newest message changed. The first time, position the view: at the
+  // "New" divider if something is unread, else at the bottom. After that,
+  // follow new messages only from the bottom or my own; otherwise count them
+  // on the pill (R12: no forced autoscroll). Edits and deletes don't count.
   useLayoutEffect(() => {
-    if (!last) return;
-    if (atBottom.current || last.author?.id === myUserId) scrollToBottom();
-    else setUnseen(true);
+    const el = scroller.current;
+    if (!el || !last) return;
+    if (seenNewest.current === null) {
+      seenNewest.current = last.id;
+      const divider = el.querySelector('.new-divider');
+      if (divider) {
+        el.scrollTop += divider.getBoundingClientRect().top - el.getBoundingClientRect().top - 8;
+      } else if (dividerAfter !== null && history.hasNextPage) {
+        // Unread starts above the loaded page: start at its top and fetch more.
+        el.scrollTop = 0;
+        void loadOlder();
+      } else {
+        el.scrollTop = el.scrollHeight;
+      }
+      updateAtBottom();
+      maybeMarkRead();
+      return;
+    }
+    const arrival = onArrival(list, seenNewest.current, atBottom.current, myUserId);
+    seenNewest.current = Math.max(seenNewest.current, last.id);
+    if (arrival.kind === 'follow') scrollToBottom();
+    else if (arrival.kind === 'pill') setUnseen((n) => n + arrival.count);
     maybeMarkRead();
   }, [last?.id]); // only when the newest message changes
+
+  // At the bottom, stay there when things change size: images loading, the
+  // composer growing, a phone keyboard opening.
+  useEffect(() => {
+    const el = scroller.current;
+    const inner = content.current;
+    if (!el || !inner) return;
+    const observer = new ResizeObserver(() => {
+      if (atBottom.current && seenNewest.current !== null) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, []);
+
+  // A first page shorter than the screen can't be scrolled to load more: fill it.
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && history.data && el.scrollHeight <= el.clientHeight + TOP_LOAD_PX) void loadOlder();
+  }, [history.data]);
 
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
-    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_SLACK_PX;
-    if (atBottom.current) setUnseen(false);
+    updateAtBottom();
     maybeMarkRead();
-    if (el.scrollTop < TOP_LOAD_PX && history.hasNextPage && !history.isFetchingNextPage) {
-      beforePrepend.current = { height: el.scrollHeight, top: el.scrollTop };
-      void history.fetchNextPage();
+    if (el.scrollTop < TOP_LOAD_PX) void loadOlder();
+  };
+
+  /**
+   * Scrolls to a message (a reply's original) and flashes it. Loads older
+   * pages to find it, up to JUMP_MAX_PAGES.
+   */
+  const jumpTo = async (messageId: number) => {
+    for (let pages = 0; ; pages++) {
+      const el = document.getElementById(`msg-${messageId}`);
+      if (el) {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        el.classList.remove('flash');
+        void el.offsetWidth; // restart the animation
+        el.classList.add('flash');
+        return;
+      }
+      const data = qc.getQueryData<MessagesData>(messagesKey(chat.id));
+      const oldest = flatten(data)[0];
+      // Newer than the oldest loaded but not shown: deleted, and the quote says so.
+      if (!oldest || messageId > oldest.id) return;
+      if (pages >= JUMP_MAX_PAGES || !data?.pages.at(-1)?.hasMore) {
+        toast.info('The original message is too far back to show here.');
+        return;
+      }
+      await loadOlder();
+      await nextFrame();
     }
   };
 
@@ -193,36 +278,40 @@ export function ChatView({
       </header>
 
       <div ref={scroller} onScroll={onScroll} className="scroller">
-        {history.isFetchingNextPage && <p className="muted">Loading older messages…</p>}
-        {history.data && !history.hasNextPage && list.length > 0 && (
-          <p className="muted">Start of {chatLabel(chat)}</p>
-        )}
-        {history.isPending && <p className="muted">Loading…</p>}
-        {history.isError && <p className="error">Could not load messages.</p>}
-        {history.data && list.length === 0 && <p className="muted">No messages yet. Say hello!</p>}
-        {list.map((m) => (
-          <div key={m.id}>
-            {m.id === firstUnreadId && (
-              <div className="new-divider" role="separator">
-                <span>New</span>
-              </div>
-            )}
-            <MessageRow
-              message={m}
-              myUserId={myUserId}
-              perms={perms}
-              editing={editingId === m.id}
-              onEdit={(on) => setEditingId(on ? m.id : null)}
-              onReply={() => composer.current?.replyTo(m)}
-              onJump={jumpTo}
-            />
-          </div>
-        ))}
+        <div ref={content}>
+          {history.isFetchingNextPage && <p className="muted">Loading older messages…</p>}
+          {history.data && !history.hasNextPage && list.length > 0 && (
+            <p className="muted">Start of {chatLabel(chat)}</p>
+          )}
+          {history.isPending && <p className="muted">Loading…</p>}
+          {history.isError && !history.data && (
+            <LoadError what="messages" onRetry={() => void history.refetch()} />
+          )}
+          {history.data && list.length === 0 && <EmptyChat chat={chat} canPost={canPost} />}
+          {list.map((m) => (
+            <div key={m.id}>
+              {m.id === firstUnreadId && (
+                <div className="new-divider" role="separator">
+                  <span>New</span>
+                </div>
+              )}
+              <MessageRow
+                message={m}
+                myUserId={myUserId}
+                perms={perms}
+                editing={editingId === m.id}
+                onEdit={(on) => setEditingId(on ? m.id : null)}
+                onReply={() => composer.current?.replyTo(m)}
+                onJump={(id) => void jumpTo(id)}
+              />
+            </div>
+          ))}
+        </div>
       </div>
 
-      {unseen && (
+      {unseen > 0 && (
         <button className="pill" onClick={scrollToBottom}>
-          New messages ↓
+          {pillLabel(unseen)}
         </button>
       )}
 
@@ -242,6 +331,19 @@ export function ChatView({
         />
       )}
     </section>
+  );
+}
+
+function EmptyChat({ chat, canPost }: { chat: ChatSummary; canPost: boolean }) {
+  return (
+    <div className="empty-chat muted">
+      {chat.dm
+        ? canPost
+          ? `This is the start of your conversation with ${chatLabel(chat)}.`
+          : 'No messages.'
+        : `No messages in ${chatLabel(chat)} yet.`}
+      {canPost && <div>Say hello! You can also paste or drop files here.</div>}
+    </div>
   );
 }
 

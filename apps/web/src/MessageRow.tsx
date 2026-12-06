@@ -96,7 +96,6 @@ export function MessageRow({
           <Attachments files={message.attachments} />
         </>
       )}
-      {remove.error && <div className="error">{remove.error.message}</div>}
     </div>
   );
 }
@@ -145,6 +144,7 @@ function EditBox({
   }, []);
 
   const save = useMutation({
+    meta: { inlineError: true },
     mutationFn: () => api.editMessage(message.id, text),
     onSuccess: (m) => {
       onSaved(m);

@@ -4,13 +4,16 @@ import { useEffect, useState } from 'react';
 import { addMessage, removeMessage, replaceMessage } from './messages';
 import { bumpUnread, isReading } from './unread';
 import { applyPresence, trackActivity } from './presence';
+import { expectSignOut, sessionLost } from './session';
+import { toast } from './toast';
 import { RealtimeClient, type RealtimeStatus } from './ws';
 
 /** Keeps one WebSocket open while signed in and applies its events to the cache. */
-export function useRealtime(myUserId: string, notify: (text: string) => void): RealtimeStatus {
+export function useRealtime(myUserId: string): RealtimeStatus {
   const qc = useQueryClient();
   const [status, setStatus] = useState<RealtimeStatus>('connecting');
   useEffect(() => {
+    expectSignOut(false); // a new signed-in session
     let wasOpen = false;
     const client = new RealtimeClient({
       onStatus: (s) => {
@@ -53,7 +56,7 @@ export function useRealtime(myUserId: string, notify: (text: string) => void): R
             const name = qc
               .getQueryData<ChatSummary[]>(['chats'])
               ?.find((c) => c.id === event.chatId)?.name;
-            notify(`You were removed from #${name ?? 'a room'}.`);
+            toast.info(`You were removed from #${name ?? 'a room'}.`);
             qc.removeQueries({ queryKey: ['messages', event.chatId] });
             qc.removeQueries({ queryKey: ['members', event.chatId] });
           }
@@ -62,7 +65,8 @@ export function useRealtime(myUserId: string, notify: (text: string) => void): R
               .getQueryData<ChatSummary[]>(['chats'])
               ?.find((c) => c.id === event.chatId)?.name;
             // The owner who deleted it already knows.
-            if (event.userId !== myUserId) notify(`#${name ?? 'a room'} was deleted by its owner.`);
+            if (event.userId !== myUserId)
+              toast.info(`#${name ?? 'a room'} was deleted by its owner.`);
             qc.removeQueries({ queryKey: ['messages', event.chatId] });
             qc.removeQueries({ queryKey: ['members', event.chatId] });
           }
@@ -77,8 +81,8 @@ export function useRealtime(myUserId: string, notify: (text: string) => void): R
           void qc.invalidateQueries({ queryKey: ['invites'] });
         }
       },
-      // Signed out from another place: re-check who we are.
-      onSessionEnded: () => void qc.invalidateQueries({ queryKey: ['me'] }),
+      // Signed out from another place: back to sign-in, saying why.
+      onSessionEnded: (reason) => sessionLost(qc, reason),
     });
     client.start();
     const stopTracking = trackActivity(() => client.send({ type: 'activity' }));
@@ -86,6 +90,6 @@ export function useRealtime(myUserId: string, notify: (text: string) => void): R
       stopTracking();
       client.stop();
     };
-  }, [qc, myUserId, notify]);
+  }, [qc, myUserId]);
   return status;
 }

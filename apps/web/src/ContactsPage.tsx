@@ -2,6 +2,7 @@ import { FRIEND_REQUEST_TEXT_MAX, type FriendsResponse } from '@chat/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { api } from './api';
+import { LoadError } from './LoadError';
 import { useOpenDm } from './dm';
 import { PRESENCE_COLORS } from './MembersPanel';
 
@@ -19,14 +20,14 @@ export function ContactsPage({ onOpenChat }: { onOpenChat: (chatId: string) => v
   });
   const openDm = useOpenDm(onOpenChat);
   const data: FriendsResponse | undefined = contacts.data;
-  const error = act.error ?? openDm.error;
 
   return (
     <div className="page" style={{ maxWidth: 720 }}>
       <h1 style={{ fontSize: 20, margin: '0 0 12px' }}>Contacts</h1>
       <AddFriend onSent={refresh} />
-      {error && <p className="error">{error.message}</p>}
-      {contacts.isError && <p className="error">Could not load contacts.</p>}
+      {contacts.isError && !contacts.data && (
+        <LoadError what="contacts" onRetry={() => void contacts.refetch()} />
+      )}
 
       {data && data.incoming.length > 0 && (
         <Block title="Friend requests">
@@ -54,7 +55,12 @@ export function ContactsPage({ onOpenChat }: { onOpenChat: (chatId: string) => v
       )}
 
       <Block title={`Friends${data ? ` · ${data.friends.length}` : ''}`}>
-        {data?.friends.length === 0 && <p className="muted">No friends yet.</p>}
+        {data?.friends.length === 0 && (
+          <p className="muted">
+            No friends yet. Add someone by username above, or use “+ Friend” in a room’s member
+            list.
+          </p>
+        )}
         {data?.friends.map((f) => (
           <Row
             key={f.user.id}
@@ -135,6 +141,7 @@ function AddFriend({ onSent }: { onSent: () => void }) {
   const [username, setUsername] = useState('');
   const [text, setText] = useState('');
   const send = useMutation({
+    meta: { inlineError: true },
     mutationFn: () => api.sendFriendRequest(username.trim(), text),
     onSuccess: () => {
       setUsername('');

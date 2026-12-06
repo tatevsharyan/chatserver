@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from './api';
+import { LoadError } from './LoadError';
 
 /** Public rooms: search, member counts, Join / Open, "banned" (R7). */
 export function CatalogPage({
@@ -39,10 +40,16 @@ export function CatalogPage({
         onChange={(e) => setQ(e.target.value)}
         autoFocus
       />
-      {rooms.isError && <p className="error">Could not load rooms.</p>}
-      {join.error && <p className="error">{join.error.message}</p>}
+      {rooms.isError && !rooms.data && (
+        <LoadError what="rooms" onRetry={() => void rooms.refetch()} />
+      )}
       {rooms.data?.length === 0 && (
-        <p className="muted">{q.trim() ? 'No rooms match.' : 'No public rooms yet.'}</p>
+        <p className="muted">
+          {q.trim() ? `No public rooms match “${q.trim()}”.` : 'No public rooms yet.'}{' '}
+          <button className="link" onClick={onNewRoom}>
+            Create one
+          </button>
+        </p>
       )}
       <ul className="plain-list">
         {rooms.data?.map((r) => (

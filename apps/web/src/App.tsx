@@ -1,7 +1,8 @@
 import type { PublicUser } from '@chat/shared';
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { api } from './api';
+import { LoadError } from './LoadError';
 import { CatalogPage } from './CatalogPage';
 import { ChatView } from './ChatView';
 import { ContactsPage } from './ContactsPage';
@@ -12,6 +13,8 @@ import { MEMBERS_WIDTH, MembersPanel } from './MembersPanel';
 import { ResetPasswordPage } from './ResetPasswordPage';
 import { RoomActions } from './RoomActions';
 import { SessionsPage } from './SessionsPage';
+import { expectSignOut, forgetAccount } from './session';
+import { Toasts } from './Toasts';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { useRoute } from './route';
@@ -25,8 +28,8 @@ export function App() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
 
   // The reset link works signed in or out; afterwards every session is gone.
-  if (route.page === 'reset') {
-    return (
+  const page =
+    route.page === 'reset' ? (
       <ResetPasswordPage
         token={route.token}
         onDone={() => {
@@ -35,18 +38,19 @@ export function App() {
           navigate({ page: 'home' }, true);
         }}
       />
+    ) : me.isPending ? (
+      <p style={{ padding: 24 }}>Loading…</p>
+    ) : me.data ? (
+      <SignedIn user={me.data} />
+    ) : (
+      <AuthForm notice={authNotice} />
     );
-  }
-  if (me.isPending) return <p style={{ padding: 24 }}>Loading…</p>;
-  return me.data ? <SignedIn user={me.data} /> : <AuthForm notice={authNotice} />;
-}
-
-/** After signing out (or losing the session): nothing of this account stays in memory. */
-function forgetAccount(qc: QueryClient) {
-  qc.clear();
-  qc.setQueryData(['me'], null);
-  document.title = 'Chat';
-  window.history.replaceState(null, '', '#/');
+  return (
+    <>
+      {page}
+      <Toasts />
+    </>
+  );
 }
 
 /**
@@ -56,9 +60,7 @@ function forgetAccount(qc: QueryClient) {
 function SignedIn({ user }: { user: PublicUser }) {
   const qc = useQueryClient();
   const [route, navigate] = useRoute();
-  const [notice, setNotice] = useState<string>();
-  const notify = useCallback((text: string) => setNotice(text), []);
-  const realtime = useRealtime(user.id, notify);
+  const realtime = useRealtime(user.id);
   const chats = useQuery({ queryKey: ['chats'], queryFn: api.chats });
   const [creating, setCreating] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
@@ -71,8 +73,12 @@ function SignedIn({ user }: { user: PublicUser }) {
   );
 
   const logout = useMutation({
-    mutationFn: api.logout,
+    mutationFn: () => {
+      expectSignOut();
+      return api.logout();
+    },
     onSuccess: () => forgetAccount(qc),
+    onError: () => expectSignOut(false),
   });
 
   /** Opens a room or a DM. */
@@ -135,15 +141,11 @@ function SignedIn({ user }: { user: PublicUser }) {
         />
 
         <main className="center">
-          {notice && (
-            <div role="status" className="notice">
-              <span>{notice}</span>
-              <button onClick={() => setNotice(undefined)} aria-label="Dismiss">
-                ✕
-              </button>
+          {chats.isError && !chats.data && (
+            <div className="page">
+              <LoadError what="your rooms" onRetry={() => void chats.refetch()} />
             </div>
           )}
-          {chats.isError && <p className="error page">Could not load your rooms.</p>}
 
           {route.page === 'chat' && openChat && (
             <ChatView
@@ -249,6 +251,7 @@ function AuthForm({ notice }: { notice?: string }) {
   const [remember, setRemember] = useState(false);
 
   const submit = useMutation({
+    meta: { inlineError: true },
     mutationFn: () =>
       mode === 'login'
         ? api.login({ email, password, remember })
@@ -331,7 +334,10 @@ function ForgotPasswordForm({
   onBack: () => void;
 }) {
   const [email, setEmail] = useState(initialEmail);
-  const send = useMutation({ mutationFn: () => api.forgotPassword(email) });
+  const send = useMutation({
+    meta: { inlineError: true },
+    mutationFn: () => api.forgotPassword(email),
+  });
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     send.mutate();

@@ -2,6 +2,7 @@ import type { ChatMember, PresenceStatus } from '@chat/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type React from 'react';
 import { api } from './api';
+import { LoadError } from './LoadError';
 import { membersKey, sortMembers } from './presence';
 
 export const PRESENCE_COLORS: Record<PresenceStatus, string> = {
@@ -35,7 +36,9 @@ export function MembersPanel({
       <div className="members-scroll">
         <h2>Members{members.data ? ` · ${members.data.length}` : ''}</h2>
         {members.isPending && <p className="muted">Loading…</p>}
-        {members.isError && <p className="error">Could not load members.</p>}
+        {members.isError && !members.data && (
+          <LoadError what="members" onRetry={() => void members.refetch()} />
+        )}
         <ul className="plain-list">
           {sortMembers(members.data ?? []).map(({ user, role, status }) => (
             <li key={user.id} className="member" title={LABELS[status]}>
@@ -60,6 +63,7 @@ function FriendButton({ member }: { member: ChatMember }) {
   const qc = useQueryClient();
   const contacts = useQuery({ queryKey: ['friends'], queryFn: api.friends });
   const send = useMutation({
+    meta: { inlineError: true },
     mutationFn: () => api.sendFriendRequest(member.user.username, ''),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['friends'] }),
   });

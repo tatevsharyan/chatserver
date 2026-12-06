@@ -12,6 +12,7 @@ export function ResetPasswordPage({ token, onDone }: { token: string; onDone: ()
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
   const reset = useMutation({
+    meta: { inlineError: true },
     mutationFn: () => api.resetPassword(token, next),
     onSuccess: onDone,
   });

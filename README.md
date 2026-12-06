@@ -48,7 +48,7 @@ pnpm dev                          # server on :3000 (tsx watch), web on :5173 (V
 | Lint / format                                              | `pnpm lint` / `pnpm format`                                                |
 | New migration after editing `apps/server/src/db/schema.ts` | `pnpm --filter @chat/server db:generate --name <name>`                     |
 
-Tests use a separate `chat_test` database (override with `DATABASE_URL_TEST`); it is created and migrated automatically.
+Tests use a separate `chat_test` database (override with `DATABASE_URL_TEST`); it is created and migrated automatically. The web app's tests are plain unit tests (`apps/web/src/*.test.ts`) and need no database.
 
 ## Layout
 

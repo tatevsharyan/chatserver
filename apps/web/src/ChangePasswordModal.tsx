@@ -11,6 +11,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
   const change = useMutation({
+    meta: { inlineError: true },
     mutationFn: () => api.changePassword({ currentPassword: current, newPassword: next }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['sessions'] }),
   });

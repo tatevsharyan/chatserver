@@ -131,7 +131,6 @@ function Contacts({
           </button>
         </p>
       )}
-      {openDm.error && <p className="error">{openDm.error.message}</p>}
       <ul className="plain-list">
         {friends.map((f) => (
           <li key={f.user.id}>
@@ -233,11 +232,9 @@ function Invitations({ onJoined }: { onJoined: (chatId: string) => void }) {
   const decline = useMutation({ mutationFn: api.declineInvite, onSuccess: refresh });
 
   if (!invitations.data?.length) return null;
-  const error = accept.error ?? decline.error;
   return (
     <section className="section">
       <div className="section-head">Invitations</div>
-      {error && <p className="error">{error.message}</p>}
       {invitations.data.map((inv) => (
         <div key={inv.room.id} className="invite-card">
           <div style={{ flex: 1, minWidth: 0 }}>

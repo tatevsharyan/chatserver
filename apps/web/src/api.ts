@@ -1,5 +1,5 @@
+import { ApiRequestError, networkError, toApiError } from './errors';
 import {
-  ApiError,
   AuthResponse,
   ChatListResponse,
   ChatMembersResponse,
@@ -23,38 +23,32 @@ import {
   type RegisterRequest,
 } from '@chat/shared';
 
-/** Human-readable error: field-level validation issues when there are any. */
-function describe(body: ApiError): string {
-  if (body.issues?.length) {
-    return body.issues.map((i) => (i.path ? `${i.path}: ${i.message}` : i.message)).join('; ');
-  }
-  return body.message ?? body.error;
-}
-
-export class ApiRequestError extends Error {
-  constructor(
-    readonly status: number,
-    readonly body: ApiError,
-  ) {
-    super(describe(body));
-  }
-}
-
 async function request<T>(
   method: string,
   url: string,
   parse: (data: unknown) => T,
   body?: unknown,
 ): Promise<T> {
-  const res = await fetch(url, {
-    method,
-    credentials: 'same-origin',
-    ...(body === undefined
-      ? {}
-      : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-  });
-  const data: unknown = res.status === 204 ? undefined : await res.json();
-  if (!res.ok) throw new ApiRequestError(res.status, ApiError.parse(data));
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      ...(body === undefined
+        ? {}
+        : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+    });
+  } catch {
+    throw networkError();
+  }
+  const text = await res.text().catch(() => '');
+  let data: unknown;
+  try {
+    data = text ? JSON.parse(text) : undefined;
+  } catch {
+    data = undefined; // e.g. a proxy's HTML error page
+  }
+  if (!res.ok) throw new ApiRequestError(res.status, toApiError(res.status, data));
   return parse(data);
 }
 
@@ -165,21 +159,10 @@ export const api = {
         if (xhr.status >= 200 && xhr.status < 300) {
           resolve(SendMessageResponse.parse(xhr.response).message);
         } else {
-          const body = ApiError.safeParse(xhr.response);
-          reject(
-            new ApiRequestError(
-              xhr.status,
-              body.success
-                ? body.data
-                : { error: 'upload_failed', message: `Upload failed (${xhr.status})` },
-            ),
-          );
+          reject(new ApiRequestError(xhr.status, toApiError(xhr.status, xhr.response)));
         }
       };
-      xhr.onerror = () =>
-        reject(
-          new ApiRequestError(0, { error: 'network', message: 'Upload failed: network error' }),
-        );
+      xhr.onerror = () => reject(networkError());
       xhr.send(form);
     }),
   members: (chatId: string) =>

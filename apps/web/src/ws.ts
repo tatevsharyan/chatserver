@@ -5,8 +5,8 @@ export type RealtimeStatus = 'connecting' | 'open' | 'closed';
 export interface RealtimeHandlers {
   onEvent?: (event: ServerEvent) => void;
   onStatus?: (status: RealtimeStatus) => void;
-  /** The server ended this session (signed out elsewhere, revoked). */
-  onSessionEnded?: () => void;
+  /** The server ended this session (signed out elsewhere, revoked); `reason` says why. */
+  onSessionEnded?: (reason: string) => void;
 }
 
 const MIN_BACKOFF_MS = 500;
@@ -67,7 +67,7 @@ export class RealtimeClient {
       this.handlers.onStatus?.('closed');
       if (e.code === WsCloseCode.SessionEnded) {
         this.stopped = true;
-        this.handlers.onSessionEnded?.();
+        this.handlers.onSessionEnded?.(e.reason);
         return;
       }
       if (this.stopped) return;

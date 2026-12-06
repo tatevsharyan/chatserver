@@ -7,6 +7,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type CSSProperties, type FormEvent } from 'react';
 import { api } from './api';
+import { LoadError } from './LoadError';
 import { PRESENCE_COLORS } from './MembersPanel';
 import { Modal } from './Modal';
 import { membersKey } from './presence';
@@ -90,7 +91,6 @@ function MembersTab({
   // §8: admins remove plain members; the owner removes anyone but themselves (Q2, R6).
   const canRemove = (m: ChatMember) =>
     m.role === 'member' || (m.role === 'admin' && chat.role === 'owner');
-  const error = grant.error ?? revoke.error ?? remove.error;
 
   const list = (members.data ?? []).filter((m) => !adminsOnly || m.role !== 'member');
   const order = { owner: 0, admin: 1, member: 2 } as const;
@@ -100,7 +100,6 @@ function MembersTab({
 
   return (
     <>
-      {error && <p style={styles.error}>{error.message}</p>}
       {members.isPending && <p style={styles.muted}>Loading…</p>}
       <table style={styles.table}>
         <tbody>
@@ -163,8 +162,7 @@ function BannedTab({ chat }: { chat: ChatSummary }) {
 
   return (
     <>
-      {unban.error && <p style={styles.error}>{unban.error.message}</p>}
-      {bans.isError && <p style={styles.error}>Could not load bans.</p>}
+      {bans.isError && !bans.data && <LoadError what="bans" onRetry={() => void bans.refetch()} />}
       {bans.data?.length === 0 && <p style={styles.muted}>Nobody is banned.</p>}
       <table style={styles.table}>
         <tbody>
@@ -203,6 +201,7 @@ function InvitationsTab({ chat }: { chat: ChatSummary }) {
   const refresh = () => void qc.invalidateQueries({ queryKey: ['roomInvites', chat.id] });
   const [username, setUsername] = useState('');
   const invite = useMutation({
+    meta: { inlineError: true },
     mutationFn: () => api.invite(chat.id, username.trim()),
     onSuccess: () => {
       setUsername('');
@@ -221,7 +220,6 @@ function InvitationsTab({ chat }: { chat: ChatSummary }) {
   if (!isPrivate) {
     return <p style={styles.muted}>This room is public: anyone can join from the catalog.</p>;
   }
-  const error = invite.error ?? revoke.error;
   return (
     <>
       <form onSubmit={submit} style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
@@ -234,7 +232,7 @@ function InvitationsTab({ chat }: { chat: ChatSummary }) {
           Invite
         </button>
       </form>
-      {error && <p style={styles.error}>{error.message}</p>}
+      {invite.error && <p style={styles.error}>{invite.error.message}</p>}
       {invites.data?.length === 0 && <p style={styles.muted}>No pending invitations.</p>}
       <table style={styles.table}>
         <tbody>
@@ -265,6 +263,7 @@ function SettingsTab({ chat, onSaved }: { chat: ChatSummary; onSaved: () => void
   const [description, setDescription] = useState(chat.description ?? '');
   const [isPrivate, setIsPrivate] = useState(chat.visibility === 'private');
   const save = useMutation({
+    meta: { inlineError: true },
     mutationFn: () =>
       api.updateRoom(chat.id, {
         name,
@@ -337,6 +336,7 @@ function DeleteRoom({ chat }: { chat: ChatSummary }) {
   const qc = useQueryClient();
   const [typed, setTyped] = useState('');
   const remove = useMutation({
+    meta: { inlineError: true },
     mutationFn: () => api.deleteRoom(chat.id),
     // The layout moves off the room once it leaves the chat list.
     onSuccess: () => {

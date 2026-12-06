@@ -10,6 +10,7 @@ export function RoomActions({ chat, myUserId }: { chat: ChatSummary; myUserId: s
   const [managing, setManaging] = useState(false);
   const [username, setUsername] = useState('');
   const invite = useMutation({
+    meta: { inlineError: true },
     mutationFn: () => api.invite(chat.id, username.trim()),
     onSuccess: () => setUsername(''),
   });
@@ -56,7 +57,6 @@ export function RoomActions({ chat, myUserId }: { chat: ChatSummary; myUserId: s
           Leave
         </button>
       )}
-      {leave.error && <span className="error">{leave.error.message}</span>}
     </>
   );
 }

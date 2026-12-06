@@ -16,6 +16,7 @@ export function CreateRoomModal({
   const [description, setDescription] = useState('');
   const [isPrivate, setIsPrivate] = useState(false);
   const create = useMutation({
+    meta: { inlineError: true },
     mutationFn: () =>
       api.createRoom({ name, description, visibility: isPrivate ? 'private' : 'public' }),
     onSuccess: async (chat) => {

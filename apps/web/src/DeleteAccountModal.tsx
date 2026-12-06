@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { api } from './api';
 import { Modal } from './Modal';
+import { expectSignOut, forgetAccount } from './session';
 
 /**
  * R10: deleting the account deletes the rooms you own (with their messages
@@ -22,14 +23,14 @@ export function DeleteAccountModal({
   const [password, setPassword] = useState('');
   const owned = chats.filter((c) => c.kind === 'room' && c.role === 'owner');
   const remove = useMutation({
-    mutationFn: () => api.deleteAccount(password),
-    onSuccess: () => {
-      // Every session is gone; nothing of this account stays in memory.
-      qc.clear();
-      qc.setQueryData(['me'], null);
-      window.history.replaceState(null, '', '#/');
-      document.title = 'Chat';
+    meta: { inlineError: true },
+    mutationFn: () => {
+      expectSignOut();
+      return api.deleteAccount(password);
     },
+    // Every session is gone; nothing of this account stays in memory.
+    onSuccess: () => forgetAccount(qc),
+    onError: () => expectSignOut(false),
   });
   const submit = (e: FormEvent) => {
     e.preventDefault();
