@@ -48,4 +48,5 @@ Online Chat Server for the DataArt AI Code Jam. **Read DESIGN.md before any task
 
 ## Git
 
-- Remote `origin`: corporate GitLab. Push only there; there is no GitHub remote. Make small commits, one per step, but always ask the user before committing or pushing.
+- Remote `origin`: the internal corporate GitLab repo, where work happens. Make small commits, one per step, but always ask the user before committing or pushing.
+- Public mirror: https://github.com/tatevsharyan/chatserver. Publish only with `scripts/mirror-github.sh` (`DRY_RUN=1` to check first). It rewrites author emails to the GitHub noreply address and strips internal references, deterministically, so every push is a fast-forward. Never push the original commits to GitHub, never force-push, and never add internal hostnames, colleagues' names or corporate emails to the docs.

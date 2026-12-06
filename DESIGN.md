@@ -19,7 +19,7 @@ A classic web chat (not Slack/Discord-style): rooms + contacts on a sidebar, cha
 - Text (≤ 3 KB UTF-8, multiline, emoji), replies, edit (“edited” marker), delete
 - Attachments: images (≤ 3 MB) and files (≤ 20 MB), upload button + paste, original filename + optional comment, access tied to current membership
 - Unread indicators per room/contact; infinite scroll over 10k+ messages
-- **Must run with `docker compose up` from a fresh clone of the repo** (§7 asks for a public GitHub repo; we host on corporate GitLab, see §13)
+- **Must run with `docker compose up` from a fresh clone of the repo** (§7 asks for a public GitHub repo: [github.com/tatevsharyan/chatserver](https://github.com/tatevsharyan/chatserver), a mirror of the internal GitLab repo; see §13)
 
 Targets: 300 concurrent users, rooms up to 1000 members, delivery < 3 s, presence < 2 s (§3).
 Stretch: Jabber/XMPP client access + server federation + load test (§6).
@@ -254,7 +254,7 @@ Two days, so the order matters more than polish. Each stage ends with something 
 
 ### Repo & submission
 
-- The only remote is the corporate GitLab, which is also what we submit. There is no GitHub repo or mirror. Before the deadline, check that a fresh clone from GitLab builds with `docker compose up`, and that nothing internal (tokens, `.env` with real values) is committed.
+- Work happens in the internal corporate GitLab repo (`origin`). A public mirror lives at [github.com/tatevsharyan/chatserver](https://github.com/tatevsharyan/chatserver), published with `scripts/mirror-github.sh`, which rewrites author emails to the GitHub noreply address and strips internal references from old commits. Before the deadline, check that a fresh clone from GitHub builds with `docker compose up`, and that nothing internal (tokens, `.env` with real values, internal hostnames or names) is committed.
 
 ### Stage 1 — tech prototypes (Fri afternoon)
 
@@ -319,7 +319,7 @@ Only start if Stage 2 + attachments are solid. Treat it as integration:
 - **Friends and DMs (decided Nov 30, step 10):** a request to someone who already asked you accepts it. Blocking is quiet: the blocked user sees only an unfriend, and their requests to the blocker fail with a generic `cannot_send_request`. Anyone can be blocked, not only friends. Request messages are up to 500 characters. A DM is a `kind='dm'` chat with two `member` rows. An existing DM always opens (read-only when R4 fails), and a new one needs R4. Unblocking or re-friending reuses the same DM. The presence audience is friends plus room co-members: DM membership alone doesn't count, so a frozen DM doesn't leak presence. Deleted accounts null `dm_user_a/b`, so the other person keeps the history (Q5).
 - **Unread (decided Nov 30, step 11):** unread = messages from others with `id > last_read_message_id`, counted up to 100 (the UI shows "99+"). Your own messages never count, because the count excludes them; the marker isn't moved on send, to avoid a race. Joining a room sets the marker to the newest message. Migration 0005 marked existing memberships read. `POST /chats/:id/read` only moves forward and clamps to the newest message, and `chat.read` clears the badge in all your tabs. The client marks a chat read only when it's open, the tab is visible and you're at the bottom (debounced 500 ms). Collapsed sidebar sections show their total, and the tab title shows `(n) Chat`.
 - **Main layout (decided Nov 30, step 9):** built from the one-line summary in §11, because the wireframe isn't in the repo. Top menu: Public rooms · Contacts · Sessions, plus a profile menu (username, connection status, Sign out). The sidebar has accordion sections Rooms and Contacts: Rooms expands and Contacts collapses while a room is open (DMs reverse this in step 10). The centre shows the chat, the catalog or a placeholder page, and members show on the right. The open page lives in the URL hash (`#/chat/<id>` for rooms and DMs, `#/rooms`, …). Narrow screens: below 1000 px members become a toggle, below 700 px the sidebar becomes a drawer. *Revisit if the wireframe differs.*
-- **Submission host:** requirements §7 ask for a public GitHub repo; we decided (Nov 28) to use the corporate GitLab instead. *Confirm with the organisers that a GitLab link is accepted, and that reviewers can access it.*
+- **Submission host (decided Nov 28, revised Dec 6):** requirements §7 ask for a public GitHub repo. Development stays on the corporate GitLab, and [github.com/tatevsharyan/chatserver](https://github.com/tatevsharyan/chatserver) is a public mirror updated with `scripts/mirror-github.sh` (author emails → GitHub noreply, internal references stripped). Submit the GitHub link.
 - **Submission deadline time on Mon Nov 30:** _[fill in from the organisers]_
 
 ## 14. Working with your coding agent
