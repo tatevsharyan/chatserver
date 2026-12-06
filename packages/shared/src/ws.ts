@@ -28,6 +28,14 @@ export const ServerEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), user: PublicUser }),
   /** A message was saved in a chat this user can read. */
   z.object({ type: z.literal('message.new'), message: Message }),
+  /** A message's text (or file comment) was edited. */
+  z.object({ type: z.literal('message.edited'), message: Message }),
+  /** A message was deleted; replies to it now show "message deleted". */
+  z.object({
+    type: z.literal('message.deleted'),
+    chatId: z.string().uuid(),
+    messageId: z.number().int(),
+  }),
   /** A user's presence changed (R3). Sent only on change. */
   z.object({
     type: z.literal('presence'),

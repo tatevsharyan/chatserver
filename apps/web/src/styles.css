@@ -705,3 +705,101 @@ body.resizing {
   pointer-events: none;
   z-index: 4;
 }
+
+/* ---- message actions, replies, edit ---- */
+
+.message {
+  position: relative;
+  margin: 0 -14px;
+  padding: 3px 14px;
+  border-radius: 4px;
+}
+.message:hover,
+.message:focus-within {
+  background: var(--bg-soft);
+}
+.message-head {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.msg-actions {
+  visibility: hidden;
+  display: inline-flex;
+  gap: 10px;
+  margin-left: auto;
+  font-size: 12px;
+}
+.message:hover .msg-actions,
+.message:focus-within .msg-actions {
+  visibility: visible;
+}
+@media (hover: none) {
+  /* No hover on touch screens: keep the actions visible. */
+  .msg-actions {
+    visibility: visible;
+  }
+}
+button.link.danger {
+  color: var(--danger);
+}
+.edited {
+  font-size: 11px;
+}
+.reply-quote {
+  display: block;
+  max-width: 100%;
+  margin: 2px 0;
+  padding: 2px 8px;
+  border: none;
+  border-left: 3px solid var(--border);
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+button.reply-quote:hover {
+  border-left-color: var(--accent);
+  background: var(--bg-hover);
+}
+.reply-quote.deleted {
+  font-style: italic;
+}
+.reply-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  border-left: 3px solid var(--accent);
+  background: var(--bg-soft);
+  font-size: 13px;
+}
+.reply-bar-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+.edit-box textarea {
+  width: 100%;
+  resize: vertical;
+  margin-top: 4px;
+}
+@keyframes flash {
+  from {
+    background: color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
+.message.flash {
+  animation: flash 1.6s ease-out;
+}

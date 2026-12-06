@@ -125,11 +125,14 @@ export const api = {
     chatId: string,
     file: File,
     comment: string,
+    replyToId: number | undefined,
     onProgress?: (fraction: number) => void,
   ): Promise<Message> =>
     new Promise((resolve, reject) => {
       const form = new FormData();
-      form.append('comment', comment); // fields before the file: read first by the server
+      // Fields before the file: the server reads them first.
+      form.append('comment', comment);
+      if (replyToId) form.append('replyToId', String(replyToId));
       form.append('file', file, file.name);
       const xhr = new XMLHttpRequest();
       xhr.open('POST', `/chats/${chatId}/messages`);
@@ -166,8 +169,13 @@ export const api = {
     request('GET', `/chats/${chatId}/messages${before ? `?before=${before}` : ''}`, (d) =>
       HistoryResponse.parse(d),
     ),
-  send: (chatId: string, body: string) =>
+  send: (chatId: string, body: string, replyToId?: number) =>
     request('POST', `/chats/${chatId}/messages`, (d) => SendMessageResponse.parse(d).message, {
       body,
+      ...(replyToId ? { replyToId } : {}),
     }),
+  /** Author only; for a file message the text is its comment. */
+  editMessage: (id: number, body: string) =>
+    request('PATCH', `/messages/${id}`, (d) => SendMessageResponse.parse(d).message, { body }),
+  deleteMessage: (id: number) => request('DELETE', `/messages/${id}`, () => undefined),
 };

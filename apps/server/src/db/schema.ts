@@ -1,6 +1,5 @@
 import { sql } from 'drizzle-orm';
 import {
-  type AnyPgColumn,
   bigint,
   bigserial,
   boolean,
@@ -170,10 +169,9 @@ export const messages = pgTable(
     // NULL once the author's account is deleted.
     authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
     body: text('body').notNull(),
-    replyToId: bigint('reply_to_id', { mode: 'number' }).references(
-      (): AnyPgColumn => messages.id,
-      { onDelete: 'set null' },
-    ),
+    // No foreign key on purpose: a reply keeps pointing at a deleted message,
+    // so it can say "message deleted" (§7). Same-chat is checked on insert.
+    replyToId: bigint('reply_to_id', { mode: 'number' }),
     editedAt: timestamp('edited_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

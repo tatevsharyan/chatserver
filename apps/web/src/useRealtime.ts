@@ -1,7 +1,7 @@
 import type { ChatSummary } from '@chat/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { addMessage } from './messages';
+import { addMessage, removeMessage, replaceMessage } from './messages';
 import { bumpUnread, isReading } from './unread';
 import { applyPresence, trackActivity } from './presence';
 import { RealtimeClient, type RealtimeStatus } from './ws';
@@ -33,6 +33,12 @@ export function useRealtime(myUserId: string, notify: (text: string) => void): R
           const { chatId, author } = event.message;
           // Reading it now: ChatView marks it read. Otherwise it's unread.
           if (author?.id !== myUserId && !isReading(chatId)) bumpUnread(qc, chatId);
+        } else if (event.type === 'message.edited') {
+          replaceMessage(qc, event.message);
+        } else if (event.type === 'message.deleted') {
+          removeMessage(qc, event.chatId, event.messageId);
+          // An unread message may be gone: take the server's count.
+          void qc.invalidateQueries({ queryKey: ['chats'] });
         } else if (event.type === 'chat.read') {
           // Read in this or another tab: take the server's count.
           void qc.invalidateQueries({ queryKey: ['chats'] });

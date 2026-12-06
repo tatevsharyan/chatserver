@@ -24,6 +24,7 @@ Smoke tests against the running stack (optional base URL argument):
 - `node scripts/smoke-friends.mjs`: friend request → accept, DMs only between friends (R4), a user ban freezes the DM (R5) (Node 22+)
 - `node scripts/smoke-unread.mjs`: unread counts (own messages excluded, joins start at 0, offline messages on sign-in), mark read, `chat.read` to every tab (Node 22+)
 - `node scripts/smoke-files.mjs`: upload an image and a file, sniffing, 3 MB image limit, inline vs download, banned user loses access (R8) (Node 22+)
+- `node scripts/smoke-messages.mjs`: reply quotes, author-only edit with "edited", delete by author/owner, "message deleted" (Node 22+)
 - `node scripts/smoke-chat.mjs`: send → live delivery, history paging, offline messages (Node 22+)
 - `node scripts/smoke-presence.mjs`: online/offline across tabs, logout, members endpoint; `SMOKE_AFK=1` also waits ~65 s for AFK (Node 22+)
 

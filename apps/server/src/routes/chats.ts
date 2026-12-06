@@ -4,8 +4,10 @@ import {
   FileIdParams,
   FileMessageFields,
   FileQuery,
+  EditMessageRequest,
   HistoryQuery,
   MarkReadRequest,
+  MessageIdParams,
   formatBytes,
   SendMessageRequest,
   type ChatListResponse,
@@ -17,7 +19,12 @@ import {
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { authOf, requireAuth } from '../auth/hooks.js';
-import { assertCanPostInChat, assertCanReadChat } from '../chats/access.js';
+import {
+  assertCanDeleteMessage,
+  assertCanEditMessage,
+  assertCanPostInChat,
+  assertCanReadChat,
+} from '../chats/access.js';
 import { publishToChat } from '../chats/fanout.js';
 import {
   contentDisposition,
@@ -26,7 +33,13 @@ import {
   stageUpload,
   type StagedFile,
 } from '../chats/files.js';
-import { createMessage, listHistory } from '../chats/messages.js';
+import {
+  assertReplyTarget,
+  createMessage,
+  deleteMessage,
+  editMessage,
+  listHistory,
+} from '../chats/messages.js';
 import { listMembers, listMyChats, markRead } from '../chats/rooms.js';
 import type { Config } from '../config.js';
 import type { Db } from '../db/client.js';
@@ -102,22 +115,62 @@ export function chatRoutes(
       }
       const { chat } = await assertCanPostInChat(db, user, id);
       const { staged, fields } = await readFileMessage(request, config.FILES_DIR, chat.id);
+      try {
+        await assertReplyTarget(db, chat.id, fields.replyToId);
+      } catch (err) {
+        await discardStaged(staged);
+        throw err;
+      }
       message = await createMessage(db, {
         chatId: chat.id,
         author,
         body: '',
+        replyToId: fields.replyToId,
         file: { staged, comment: fields.comment },
       });
     } else {
       const body = parse(SendMessageRequest, request.body);
       const { chat } = await assertCanPostInChat(db, user, id);
-      message = await createMessage(db, { chatId: chat.id, author, body: body.body });
+      await assertReplyTarget(db, chat.id, body.replyToId);
+      message = await createMessage(db, {
+        chatId: chat.id,
+        author,
+        body: body.body,
+        replyToId: body.replyToId,
+      });
     }
     // The insert has committed; now fan out (DESIGN.md §6).
     await publishToChat(db, registry, id, { type: 'message.new', message });
 
     const res: SendMessageResponse = { message };
     return reply.code(201).send(res);
+  });
+
+  /** Edit: author only; a file message's text is its comment (§7). */
+  app.patch(
+    '/messages/:id',
+    { preHandler: requireAuth },
+    async (request): Promise<SendMessageResponse> => {
+      const { id } = parse(MessageIdParams, request.params);
+      const { body } = parse(EditMessageRequest, request.body);
+      const { row, chat } = await assertCanEditMessage(db, authOf(request).user, id);
+      const message = await editMessage(db, row, body);
+      await publishToChat(db, registry, chat.id, { type: 'message.edited', message });
+      return { message };
+    },
+  );
+
+  /** Delete: the author, or a room admin/owner (never in DMs). Files go too. */
+  app.delete('/messages/:id', { preHandler: requireAuth }, async (request, reply) => {
+    const { id } = parse(MessageIdParams, request.params);
+    const { row, chat } = await assertCanDeleteMessage(db, authOf(request).user, id);
+    await deleteMessage(db, row, config.FILES_DIR);
+    await publishToChat(db, registry, chat.id, {
+      type: 'message.deleted',
+      chatId: chat.id,
+      messageId: row.id,
+    });
+    return reply.code(204).send();
   });
 
   /**

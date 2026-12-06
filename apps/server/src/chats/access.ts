@@ -3,6 +3,7 @@ import type { Db } from '../db/client.js';
 import {
   chatMembers,
   chats,
+  messages,
   roomBans,
   roomInvites,
   type ChatRow,
@@ -213,4 +214,48 @@ export async function assertCanBanFromRoom(
     throw forbidden('Only the owner can remove an admin');
   }
   return access;
+}
+
+// ---- messages (DESIGN.md §7, §8) ----
+
+const messageNotFound = () => new HttpError(404, 'message_not_found', 'Message not found');
+
+/** The message, if the user can still read its chat; otherwise 404 (ids don't leak). */
+async function readableMessage(db: Db, user: UserRow, messageId: number) {
+  const [row] = await db.select().from(messages).where(eq(messages.id, messageId));
+  if (!row) throw messageNotFound();
+  let access: ChatAccess;
+  try {
+    access = await assertCanReadChat(db, user, row.chatId);
+  } catch (err) {
+    if (err instanceof HttpError && err.statusCode === 404) throw messageNotFound();
+    throw err;
+  }
+  return { row, access };
+}
+
+/**
+ * Edit: the author only, while they may still post there (a frozen DM is
+ * read-only, R5). Admins can delete others' messages but never rewrite them.
+ */
+export async function assertCanEditMessage(db: Db, user: UserRow, messageId: number) {
+  const { row, access } = await readableMessage(db, user, messageId);
+  if (row.authorId !== user.id) throw forbidden('Only the author can edit a message');
+  await assertCanPostInChat(db, user, row.chatId);
+  return { row, chat: access.chat };
+}
+
+/**
+ * Delete: the author (while they may still post: frozen DMs are read-only,
+ * R5), or a room's admin/owner for any message (§8). Never an "admin" in a DM:
+ * DMs have no admins (§7).
+ */
+export async function assertCanDeleteMessage(db: Db, user: UserRow, messageId: number) {
+  const { row, access } = await readableMessage(db, user, messageId);
+  if (row.authorId === user.id) {
+    await assertCanPostInChat(db, user, row.chatId);
+  } else if (access.chat.kind !== 'room' || RANK[access.role] < RANK.admin) {
+    throw forbidden('Only the author or a room admin can delete this message');
+  }
+  return { row, chat: access.chat };
 }

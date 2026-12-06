@@ -5,6 +5,7 @@ import {
   sizeLimit,
   sniffImage,
   utf8Length,
+  type Message,
 } from '@chat/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -22,6 +23,8 @@ import { addMessage } from './messages';
 export interface ComposerHandle {
   /** Queue files (from drag & drop on the chat). */
   addFiles: (files: File[]) => void;
+  /** Start replying to a message (the next message or file quotes it). */
+  replyTo: (message: Message) => void;
 }
 
 interface Pending {
@@ -51,16 +54,22 @@ async function inspect(file: File): Promise<{ isImage: boolean; problem: string 
  * Each file is sent as its own message; the typed text becomes the first
  * file's comment (or a plain message when no file is queued).
  */
-export const Composer = forwardRef<ComposerHandle, { chatId: string }>(function Composer(
-  { chatId },
-  ref,
-) {
+export const Composer = forwardRef<
+  ComposerHandle,
+  {
+    chatId: string;
+    /** ↑ in an empty composer: edit my last message. */
+    onEditLast?: () => void;
+  }
+>(function Composer({ chatId, onEditLast }, ref) {
   const qc = useQueryClient();
   const [text, setText] = useState('');
   const [pending, setPending] = useState<Pending[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   const nextKey = useRef(0);
 
   const bytes = utf8Length(text);
@@ -95,7 +104,13 @@ export const Composer = forwardRef<ComposerHandle, { chatId: string }>(function 
     }
     setPending((list) => [...list, ...accepted]);
   };
-  useImperativeHandle(ref, () => ({ addFiles: (files) => void addFiles(files) }));
+  useImperativeHandle(ref, () => ({
+    addFiles: (files) => void addFiles(files),
+    replyTo: (message) => {
+      setReplyingTo(message);
+      textarea.current?.focus();
+    },
+  }));
 
   const remove = (key: number) =>
     setPending((list) => {
@@ -106,22 +121,35 @@ export const Composer = forwardRef<ComposerHandle, { chatId: string }>(function 
 
   const send = useMutation({
     mutationFn: async () => {
-      if (pending.length === 0) return [await api.send(chatId, text)];
+      const replyToId = replyingTo?.id;
+      if (pending.length === 0) return [await api.send(chatId, text, replyToId)];
       const sent = [];
       // One message per file, in order. Text goes with the first one.
       for (const [i, p] of pending.entries()) {
         setProgress(0);
-        sent.push(await api.sendFile(chatId, p.file, i === 0 ? text : '', setProgress));
+        sent.push(
+          await api.sendFile(
+            chatId,
+            p.file,
+            i === 0 ? text : '',
+            i === 0 ? replyToId : undefined,
+            setProgress,
+          ),
+        );
         remove(p.key);
         // The comment went with the first file; a retry after a later failure
         // must not attach it again.
-        if (i === 0) setText('');
+        if (i === 0) {
+          setText('');
+          setReplyingTo(null);
+        }
       }
       return sent;
     },
     onSuccess: (messages) => {
       for (const m of messages) addMessage(qc, m);
       setText('');
+      setReplyingTo(null);
     },
     onSettled: () => setProgress(null),
   });
@@ -136,6 +164,11 @@ export const Composer = forwardRef<ComposerHandle, { chatId: string }>(function 
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       submit();
+    } else if (e.key === 'Escape' && replyingTo) {
+      setReplyingTo(null);
+    } else if (e.key === 'ArrowUp' && text === '' && pending.length === 0 && onEditLast) {
+      e.preventDefault();
+      onEditLast();
     }
   };
 
@@ -149,6 +182,21 @@ export const Composer = forwardRef<ComposerHandle, { chatId: string }>(function 
 
   return (
     <div className="composer">
+      {replyingTo && (
+        <div className="reply-bar">
+          <span className="muted">Replying to</span>{' '}
+          <strong>@{replyingTo.author?.username ?? 'deleted user'}</strong>{' '}
+          <span className="reply-bar-preview">{previewOf(replyingTo)}</span>
+          <button
+            className="link"
+            onClick={() => setReplyingTo(null)}
+            aria-label="Cancel reply"
+            title="Cancel (Esc)"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       {pending.length > 0 && (
         <ul className="pending-files plain-list">
           {pending.map((p) => (
@@ -176,6 +224,7 @@ export const Composer = forwardRef<ComposerHandle, { chatId: string }>(function 
         <progress className="upload-progress" value={progress} max={1} aria-label="Uploading" />
       )}
       <textarea
+        ref={textarea}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}
@@ -218,3 +267,9 @@ export const Composer = forwardRef<ComposerHandle, { chatId: string }>(function 
     </div>
   );
 });
+
+/** One line of the message being replied to. */
+function previewOf(m: Message): string {
+  const file = m.attachments[0];
+  return m.body || file?.comment || (file ? `📎 ${file.name}` : '');
+}

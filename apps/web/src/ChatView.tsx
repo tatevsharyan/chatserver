@@ -1,10 +1,10 @@
-import type { ChatSummary, Message } from '@chat/shared';
+import type { ChatSummary } from '@chat/shared';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from './api';
 import { PRESENCE_COLORS } from './MembersPanel';
-import { Attachments } from './Attachments';
 import { Composer, type ComposerHandle } from './Composer';
+import { MessageRow, type MessagePermissions } from './MessageRow';
 import { flatten, messagesKey } from './messages';
 import { clearUnread, isReading, setViewing } from './unread';
 
@@ -38,6 +38,21 @@ export function ChatView({
   const composer = useRef<ComposerHandle>(null);
   const [dragging, setDragging] = useState(false);
   const canPost = !chat.dm || chat.dm.canPost;
+  const perms: MessagePermissions = {
+    canPost,
+    canModerate: chat.kind === 'room' && chat.role !== 'member',
+  };
+  const [editingId, setEditingId] = useState<number | null>(null);
+
+  /** Scrolls to a message (e.g. a reply's original) and flashes it, if it's loaded. */
+  const jumpTo = (messageId: number) => {
+    const el = document.getElementById(`msg-${messageId}`);
+    if (!el) return; // older than what's loaded: the quote's text has to do
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.classList.remove('flash');
+    void el.offsetWidth; // restart the animation
+    el.classList.add('flash');
+  };
 
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -192,7 +207,15 @@ export function ChatView({
                 <span>New</span>
               </div>
             )}
-            <MessageRow message={m} />
+            <MessageRow
+              message={m}
+              myUserId={myUserId}
+              perms={perms}
+              editing={editingId === m.id}
+              onEdit={(on) => setEditingId(on ? m.id : null)}
+              onReply={() => composer.current?.replyTo(m)}
+              onJump={jumpTo}
+            />
           </div>
         ))}
       </div>
@@ -209,7 +232,14 @@ export function ChatView({
           other. The history stays visible.
         </p>
       ) : (
-        <Composer ref={composer} chatId={chat.id} />
+        <Composer
+          ref={composer}
+          chatId={chat.id}
+          onEditLast={() => {
+            const last = [...list].reverse().find((m) => m.author?.id === myUserId);
+            if (last) setEditingId(last.id);
+          }}
+        />
       )}
     </section>
   );
@@ -237,20 +267,5 @@ function DmTitle({ chat }: { chat: ChatSummary }) {
       {friend?.status === 'afk' && <span className="muted">AFK</span>}
       {!chat.dm?.canPost && <span className="muted">read-only</span>}
     </>
-  );
-}
-
-function MessageRow({ message }: { message: Message }) {
-  const time = new Date(message.createdAt).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  return (
-    <div className="message">
-      <strong>{message.author?.username ?? 'deleted user'}</strong>{' '}
-      <span className="muted">{time}</span>
-      {message.body && <div className="body">{message.body}</div>}
-      <Attachments files={message.attachments} />
-    </div>
   );
 }

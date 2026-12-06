@@ -8,6 +8,8 @@ export const HISTORY_PAGE_DEFAULT = 50;
 export const HISTORY_PAGE_MAX = 100;
 /** The server stops counting unread messages here; the UI shows "99+". */
 export const UNREAD_CAP = 100;
+/** Characters of the original shown in a reply's quote. */
+export const REPLY_PREVIEW_MAX = 140;
 
 /**
  * UTF-8 byte length, same as Buffer.byteLength(s, 'utf8') and TextEncoder.
@@ -40,13 +42,27 @@ export const messageBodySchema = messageTextSchema.refine(
   'Message is empty',
 );
 
+/** The message a new one replies to (same chat; checked by the server). */
+const replyToIdSchema = z.number().int().positive().optional();
+
 /** Text fields of a multipart (file) message. The comment goes on the attachment. */
 export const FileMessageFields = z.object({
   comment: messageTextSchema
     .transform((s) => s.trim() || null)
     .nullable()
     .default(null),
+  /** Multipart fields are strings; empty means "not a reply". */
+  replyToId: z.preprocess(
+    (v) => (v === '' || v === undefined ? undefined : Number(v)),
+    replyToIdSchema,
+  ),
 });
+
+export const MessageIdParams = z.object({ id: z.coerce.number().int().positive() });
+
+/** PATCH /messages/:id. For a file message this is its comment and may be empty. */
+export const EditMessageRequest = z.object({ body: messageTextSchema });
+export type EditMessageRequest = z.input<typeof EditMessageRequest>;
 
 export const ChatSummary = z.object({
   id: z.string().uuid(),
@@ -86,6 +102,15 @@ export const Message = z.object({
   body: z.string(),
   attachments: z.array(Attachment),
   replyToId: z.number().int().nullable(),
+  /** The quoted original. `deleted`: it was removed after the reply (§7). */
+  replyTo: z
+    .object({
+      id: z.number().int(),
+      author: z.object({ id: z.string().uuid(), username: z.string() }).nullable(),
+      preview: z.string(),
+      deleted: z.boolean(),
+    })
+    .nullable(),
   editedAt: z.string().nullable(),
   createdAt: z.string(),
 });
@@ -107,7 +132,7 @@ export const HistoryResponse = z.object({
 });
 export type HistoryResponse = z.infer<typeof HistoryResponse>;
 
-export const SendMessageRequest = z.object({ body: messageBodySchema });
+export const SendMessageRequest = z.object({ body: messageBodySchema, replyToId: replyToIdSchema });
 export type SendMessageRequest = z.input<typeof SendMessageRequest>;
 
 export const SendMessageResponse = z.object({ message: Message });

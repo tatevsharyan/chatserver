@@ -26,3 +26,39 @@ export function flatten(data: { pages: HistoryResponse[] } | undefined): Message
   if (!data) return [];
   return data.pages.flatMap((p) => p.messages).reverse();
 }
+
+/** Replaces a message after an edit (POST response of PATCH, or message.edited). */
+export function replaceMessage(qc: QueryClient, message: Message): void {
+  qc.setQueryData<MessagesData>(
+    messagesKey(message.chatId),
+    (data) =>
+      data && {
+        ...data,
+        pages: data.pages.map((p) => ({
+          ...p,
+          messages: p.messages.map((m) => (m.id === message.id ? message : m)),
+        })),
+      },
+  );
+}
+
+/** Drops a deleted message; replies to it now show "message deleted" (§7). */
+export function removeMessage(qc: QueryClient, chatId: string, messageId: number): void {
+  qc.setQueryData<MessagesData>(
+    messagesKey(chatId),
+    (data) =>
+      data && {
+        ...data,
+        pages: data.pages.map((p) => ({
+          ...p,
+          messages: p.messages
+            .filter((m) => m.id !== messageId)
+            .map((m) =>
+              m.replyTo?.id === messageId
+                ? { ...m, replyTo: { id: messageId, author: null, preview: '', deleted: true } }
+                : m,
+            ),
+        })),
+      },
+  );
+}

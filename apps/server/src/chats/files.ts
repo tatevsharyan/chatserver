@@ -80,6 +80,7 @@ export async function stageUpload(
   let head = Buffer.alloc(0);
   let mime: string | null = null;
   let size = 0;
+  const out = createWriteStream(tmpPath);
   try {
     await pipeline(
       upload.file,
@@ -98,7 +99,7 @@ export async function stageUpload(
           yield chunk;
         }
       },
-      createWriteStream(tmpPath),
+      out,
     );
     if (upload.file.truncated) throw tooLarge(false);
     const isImage = mime !== null;
@@ -115,6 +116,9 @@ export async function stageUpload(
       sizeBytes: size,
     };
   } catch (err) {
+    // The stream opens its file asynchronously: deleting before it has closed
+    // can race with the open and leave the .part behind.
+    if (!out.closed) await new Promise<void>((resolve) => out.once('close', () => resolve()));
     await rm(tmpPath, { force: true });
     // Don't leave the rest of an oversized upload unread.
     upload.file.resume();
