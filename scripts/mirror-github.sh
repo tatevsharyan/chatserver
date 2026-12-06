@@ -68,5 +68,5 @@ if [ "${DRY_RUN:-}" = "1" ]; then
   echo "Dry run: not pushing. Mirror head would be $(git rev-parse --short main)."
   exit 0
 fi
-echo "Pushing to $GITHUB_URL…"
+echo "Pushing to ${GITHUB_URL}..."
 git push "$GITHUB_URL" main:main
