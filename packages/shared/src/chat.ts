@@ -5,6 +5,8 @@ import { MemberRole } from './rooms.js';
 export const MESSAGE_MAX_BYTES = 3072;
 export const HISTORY_PAGE_DEFAULT = 50;
 export const HISTORY_PAGE_MAX = 100;
+/** The server stops counting unread messages here; the UI shows "99+". */
+export const UNREAD_CAP = 100;
 
 /**
  * UTF-8 byte length, same as Buffer.byteLength(s, 'utf8') and TextEncoder.
@@ -47,6 +49,10 @@ export const ChatSummary = z.object({
       canPost: z.boolean(),
     })
     .nullable(),
+  /** Messages from others after my read marker, capped at UNREAD_CAP (show "99+"). */
+  unread: z.number().int().min(0),
+  /** My read marker; the "New" divider goes after it. null = nothing read yet. */
+  lastReadMessageId: z.number().int().nullable(),
 });
 export type ChatSummary = z.infer<typeof ChatSummary>;
 
@@ -89,3 +95,10 @@ export type SendMessageRequest = z.input<typeof SendMessageRequest>;
 
 export const SendMessageResponse = z.object({ message: Message });
 export type SendMessageResponse = z.infer<typeof SendMessageResponse>;
+
+/** POST /chats/:id/read. Without messageId: up to the newest message. */
+export const MarkReadRequest = z.object({ messageId: z.number().int().positive().optional() });
+export type MarkReadRequest = z.input<typeof MarkReadRequest>;
+
+export const MarkReadResponse = z.object({ lastReadMessageId: z.number().int().nullable() });
+export type MarkReadResponse = z.infer<typeof MarkReadResponse>;

@@ -30,6 +30,8 @@ export function parse<S extends z.ZodTypeAny>(schema: S, data: unknown): z.outpu
 export function registerErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler<FastifyError | HttpError>((error, request, reply) => {
     if (error instanceof HttpError) {
+      // Which fields failed and why (never the submitted values), for debugging 400s.
+      if (error.issues) request.log.info({ issues: error.issues }, 'validation failed');
       const body: ApiError = { error: error.code, message: error.message, issues: error.issues };
       return reply.code(error.statusCode).send(body);
     }

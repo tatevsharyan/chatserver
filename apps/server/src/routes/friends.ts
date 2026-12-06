@@ -11,7 +11,7 @@ import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { authOf, requireAuth } from '../auth/hooks.js';
 import { publishToChat } from '../chats/fanout.js';
-import { dmInfo, findUserByUsername, toChatSummary } from '../chats/rooms.js';
+import { chatSummaryFor, findUserByUsername } from '../chats/rooms.js';
 import {
   acceptFriendRequest,
   blockUser,
@@ -140,7 +140,7 @@ export function friendRoutes(
         change: 'joined',
       });
     }
-    const res: ChatResponse = { chat: toChatSummary(chat, 'member', await dmInfo(db, chat, me)) };
+    const res: ChatResponse = { chat: (await chatSummaryFor(db, chat.id, me))! };
     return reply.code(created ? 201 : 200).send(res);
   });
 }

@@ -28,6 +28,7 @@ import {
 import { publishToChat } from '../chats/fanout.js';
 import {
   banMember,
+  chatSummaryFor,
   createInvite,
   createRoom,
   deleteInvite,
@@ -39,7 +40,6 @@ import {
   listRoomInvites,
   searchPublicRooms,
   setRole,
-  toChatSummary,
   unban,
   updateRoom,
 } from '../chats/rooms.js';
@@ -88,8 +88,7 @@ export function roomRoutes(app: FastifyInstance, db: Db, registry: ConnectionReg
         await joinRoom(db, chat, user.id);
         await announce(chat.id, user.id, 'joined');
       }
-      const role = (await roleIn(db, chat.id, user.id)) ?? 'member';
-      return { chat: toChatSummary(chat, role) };
+      return { chat: (await chatSummaryFor(db, chat.id, user.id))! };
     },
   );
 
@@ -148,10 +147,10 @@ export function roomRoutes(app: FastifyInstance, db: Db, registry: ConnectionReg
     const { id } = parse(ChatIdParams, request.params);
     const patch = parse(UpdateRoomRequest, request.body);
     const { user } = authOf(request);
-    const { chat, role } = await assertCanManageRoom(db, user, id, 'owner');
-    const updated = await updateRoom(db, chat.id, patch);
+    const { chat } = await assertCanManageRoom(db, user, id, 'owner');
+    await updateRoom(db, chat.id, patch);
     await announce(chat.id, user.id, 'room_updated');
-    return { chat: toChatSummary(updated, role) };
+    return { chat: (await chatSummaryFor(db, chat.id, user.id))! };
   });
 
   app.post('/rooms/:id/admins/:userId', { preHandler: requireAuth }, async (request, reply) => {

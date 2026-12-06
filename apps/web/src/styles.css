@@ -263,6 +263,50 @@ textarea {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.room-link .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.presence-label {
+  font-size: 11px;
+  font-weight: 400;
+}
+.room-link.has-unread {
+  font-weight: 700;
+}
+.unread {
+  margin-left: auto;
+  flex: none;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.section-head .unread {
+  margin-left: 6px;
+}
+.new-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.new-divider::before,
+.new-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--danger);
+  opacity: 0.6;
+}
 .room-link.selected {
   background: var(--bg-selected);
   font-weight: 600;

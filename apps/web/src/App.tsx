@@ -11,6 +11,7 @@ import { RoomActions } from './RoomActions';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { useRoute } from './route';
+import { formatUnread } from './unread';
 import { useRealtime } from './useRealtime';
 
 export function App() {
@@ -44,6 +45,7 @@ function SignedIn({ user }: { user: PublicUser }) {
       // Nothing of this user's may outlive the session in memory.
       qc.clear();
       qc.setQueryData(['me'], null);
+      document.title = 'Chat';
       window.history.replaceState(null, '', '#/');
     },
   });
@@ -63,6 +65,12 @@ function SignedIn({ user }: { user: PublicUser }) {
       navigate({ page: 'home' }, true);
     }
   }, [route, chats.data, chats.isFetching, openChat, navigate]);
+
+  // Tab title shows the total unread, e.g. "(5) Chat".
+  const totalUnread = (chats.data ?? []).reduce((n, c) => n + c.unread, 0);
+  useEffect(() => {
+    document.title = totalUnread > 0 ? `(${formatUnread(totalUnread)}) Chat` : 'Chat';
+  }, [totalUnread]);
 
   // Narrow screens: close the drawers whenever the page changes.
   useEffect(() => {

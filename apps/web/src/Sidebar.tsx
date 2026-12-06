@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { api } from './api';
 import { useOpenDm } from './dm';
 import { PRESENCE_COLORS } from './MembersPanel';
+import { formatUnread } from './unread';
 
 interface Props {
   chats: ChatSummary[];
@@ -22,6 +23,8 @@ interface Props {
  */
 export function Sidebar({ chats, openChat, onOpenRoom, onNewRoom, onBrowse, onContacts }: Props) {
   const rooms = chats.filter((c) => c.kind === 'room');
+  const unreadIn = (kind: 'room' | 'dm') =>
+    chats.filter((c) => c.kind === kind).reduce((n, c) => n + c.unread, 0);
   const openChatId = openChat?.id;
   const [open, setOpen] = useState({ rooms: true, contacts: true });
   const openKind = openChat?.kind;
@@ -37,6 +40,7 @@ export function Sidebar({ chats, openChat, onOpenRoom, onNewRoom, onBrowse, onCo
       <Section
         title="Rooms"
         count={rooms.length}
+        unread={unreadIn('room')}
         open={open.rooms}
         onToggle={() => setOpen({ ...open, rooms: !open.rooms })}
       >
@@ -52,12 +56,13 @@ export function Sidebar({ chats, openChat, onOpenRoom, onNewRoom, onBrowse, onCo
           {rooms.map((c) => (
             <li key={c.id}>
               <button
-                className={`room-link${c.id === openChatId ? ' selected' : ''}`}
+                className={roomLinkClass(c.id === openChatId, c.unread)}
                 onClick={() => onOpenRoom(c.id)}
                 title={c.description ?? undefined}
               >
                 <span aria-hidden>{c.visibility === 'private' ? '🔒' : '#'}</span>
-                {c.name}
+                <span className="name">{c.name}</span>
+                <UnreadBadge n={c.unread} />
               </button>
             </li>
           ))}
@@ -66,6 +71,7 @@ export function Sidebar({ chats, openChat, onOpenRoom, onNewRoom, onBrowse, onCo
 
       <Section
         title="Contacts"
+        unread={unreadIn('dm')}
         open={open.contacts}
         onToggle={() => setOpen({ ...open, contacts: !open.contacts })}
       >
@@ -107,6 +113,8 @@ function Contacts({
     (c) => c.kind === 'dm' && !(c.dm?.peer && friendIds.has(c.dm.peer.id)),
   );
   const incoming = contacts.data?.incoming.length ?? 0;
+  const unreadOf = (chatId: string | null) =>
+    (chatId && chats.find((c) => c.id === chatId)?.unread) || 0;
 
   return (
     <>
@@ -128,25 +136,35 @@ function Contacts({
         {friends.map((f) => (
           <li key={f.user.id}>
             <button
-              className={`room-link${f.dmChatId && f.dmChatId === openChatId ? ' selected' : ''}`}
+              className={roomLinkClass(
+                !!f.dmChatId && f.dmChatId === openChatId,
+                unreadOf(f.dmChatId),
+              )}
               onClick={() => (f.dmChatId ? onOpenChat(f.dmChatId) : openDm.mutate(f.user.id))}
               disabled={openDm.isPending}
               title={f.status}
             >
               <span className="dot" style={{ background: PRESENCE_COLORS[f.status] }} />
-              {f.user.username}
+              <span className="name">{f.user.username}</span>
+              {f.status !== 'online' && (
+                <span className="muted presence-label">
+                  {f.status === 'afk' ? 'AFK' : 'offline'}
+                </span>
+              )}
+              <UnreadBadge n={unreadOf(f.dmChatId)} />
             </button>
           </li>
         ))}
         {frozen.map((c) => (
           <li key={c.id}>
             <button
-              className={`room-link muted${c.id === openChatId ? ' selected' : ''}`}
+              className={`${roomLinkClass(c.id === openChatId, c.unread)} muted`}
               onClick={() => onOpenChat(c.id)}
               title="Read-only: you're no longer friends, or one of you blocked the other"
             >
               <span className="dot" style={{ background: 'transparent', border: '1px solid' }} />
-              {c.dm?.peer?.username ?? 'deleted user'}
+              <span className="name">{c.dm?.peer?.username ?? 'deleted user'}</span>
+              <UnreadBadge n={c.unread} />
             </button>
           </li>
         ))}
@@ -155,15 +173,31 @@ function Contacts({
   );
 }
 
+function roomLinkClass(selected: boolean, unread: number): string {
+  return `room-link${selected ? ' selected' : ''}${unread > 0 ? ' has-unread' : ''}`;
+}
+
+function UnreadBadge({ n }: { n: number }) {
+  if (n <= 0) return null;
+  return (
+    <span className="unread" aria-label={`${formatUnread(n)} unread`}>
+      {formatUnread(n)}
+    </span>
+  );
+}
+
 function Section({
   title,
   count,
+  unread = 0,
   open,
   onToggle,
   children,
 }: {
   title: string;
   count?: number;
+  /** Shown on the header while collapsed, so nothing unread is hidden. */
+  unread?: number;
   open: boolean;
   onToggle: () => void;
   children: ReactNode;
@@ -174,6 +208,7 @@ function Section({
         <span aria-hidden>{open ? '▾' : '▸'}</span>
         {title}
         {count !== undefined && <span className="muted count">{count}</span>}
+        {!open && <UnreadBadge n={unread} />}
       </button>
       {open && children}
     </section>

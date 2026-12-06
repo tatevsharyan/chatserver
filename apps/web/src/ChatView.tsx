@@ -1,9 +1,21 @@
 import { MESSAGE_MAX_BYTES, utf8Length, type ChatSummary, type Message } from '@chat/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { api } from './api';
 import { PRESENCE_COLORS } from './MembersPanel';
 import { addMessage, flatten, messagesKey } from './messages';
+import { clearUnread, isReading, setViewing } from './unread';
+
+/** Wait this long before telling the server, so fast scrolling sends one request. */
+const MARK_READ_DEBOUNCE_MS = 500;
 
 /** "At the bottom" if within this many px of it. */
 const BOTTOM_SLACK_PX = 40;
@@ -38,11 +50,68 @@ export function ChatView({
   const firstId = list[0]?.id;
   const last = list.at(-1);
 
+  // ---- read marker (unread badges) ----
+  const qc = useQueryClient();
+  // Where the "New" divider goes: my marker when the chat was opened, if
+  // anything was unread then. It stays put until I leave the chat.
+  const [dividerAfter] = useState(() => (chat.unread > 0 ? (chat.lastReadMessageId ?? 0) : null));
+  const firstUnreadId =
+    dividerAfter === null
+      ? undefined
+      : list.find((m) => m.id > dividerAfter && m.author?.id !== myUserId)?.id;
+  const newestId = useRef<number | undefined>(undefined);
+  newestId.current = last?.id;
+  const markedUpTo = useRef(chat.lastReadMessageId ?? 0);
+  const pending = useRef<{ id: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+
+  const sendRead = useCallback(
+    (id: number) => {
+      markedUpTo.current = Math.max(markedUpTo.current, id);
+      void api.markRead(chat.id, id).catch(() => {
+        // Not fatal: the badge comes back on the next chat list refresh.
+      });
+    },
+    [chat.id],
+  );
+
+  /** Read = chat open, tab visible, scrolled to the bottom. Then tell the server (debounced). */
+  const maybeMarkRead = useCallback(() => {
+    setViewing({ chatId: chat.id, atBottom: atBottom.current });
+    const id = newestId.current;
+    if (!id || id <= markedUpTo.current || !isReading(chat.id)) return;
+    clearUnread(qc, chat.id);
+    if (pending.current) clearTimeout(pending.current.timer);
+    pending.current = {
+      id,
+      timer: setTimeout(() => {
+        pending.current = null;
+        sendRead(id);
+      }, MARK_READ_DEBOUNCE_MS),
+    };
+  }, [chat.id, qc, sendRead]);
+
+  useEffect(() => {
+    maybeMarkRead(); // register as the viewed chat right away, even while empty
+    const onVisibility = () => maybeMarkRead();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      setViewing(null);
+      // Leaving within the debounce window: don't lose the read.
+      if (pending.current) {
+        clearTimeout(pending.current.timer);
+        sendRead(pending.current.id);
+        pending.current = null;
+      }
+    };
+  }, [maybeMarkRead, sendRead]);
+
   const scrollToBottom = () => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
     atBottom.current = true;
     setUnseen(false);
+    maybeMarkRead();
   };
 
   // Older page prepended: keep the same messages under the user's eyes.
@@ -60,6 +129,7 @@ export function ChatView({
     if (!last) return;
     if (atBottom.current || last.author?.id === myUserId) scrollToBottom();
     else setUnseen(true);
+    maybeMarkRead();
   }, [last?.id]); // only when the newest message changes
 
   const onScroll = () => {
@@ -67,6 +137,7 @@ export function ChatView({
     if (!el) return;
     atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_SLACK_PX;
     if (atBottom.current) setUnseen(false);
+    maybeMarkRead();
     if (el.scrollTop < TOP_LOAD_PX && history.hasNextPage && !history.isFetchingNextPage) {
       beforePrepend.current = { height: el.scrollHeight, top: el.scrollTop };
       void history.fetchNextPage();
@@ -101,7 +172,14 @@ export function ChatView({
         {history.isError && <p className="error">Could not load messages.</p>}
         {history.data && list.length === 0 && <p className="muted">No messages yet. Say hello!</p>}
         {list.map((m) => (
-          <MessageRow key={m.id} message={m} />
+          <div key={m.id}>
+            {m.id === firstUnreadId && (
+              <div className="new-divider" role="separator">
+                <span>New</span>
+              </div>
+            )}
+            <MessageRow message={m} />
+          </div>
         ))}
       </div>
 

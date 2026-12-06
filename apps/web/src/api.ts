@@ -5,6 +5,7 @@ import {
   ChatMembersResponse,
   ChatResponse,
   FriendsResponse,
+  MarkReadResponse,
   SendFriendRequestResponse,
   InvitationsResponse,
   RoomCatalogResponse,
@@ -18,12 +19,20 @@ import {
   type RegisterRequest,
 } from '@chat/shared';
 
+/** Human-readable error: field-level validation issues when there are any. */
+function describe(body: ApiError): string {
+  if (body.issues?.length) {
+    return body.issues.map((i) => (i.path ? `${i.path}: ${i.message}` : i.message)).join('; ');
+  }
+  return body.message ?? body.error;
+}
+
 export class ApiRequestError extends Error {
   constructor(
     readonly status: number,
     readonly body: ApiError,
   ) {
-    super(body.message ?? body.error);
+    super(describe(body));
   }
 }
 
@@ -105,6 +114,8 @@ export const api = {
   block: (userId: string) => request('POST', `/bans/${userId}`, () => undefined),
   unblock: (userId: string) => request('DELETE', `/bans/${userId}`, () => undefined),
   openDm: (userId: string) => request('POST', `/dms/${userId}`, (d) => ChatResponse.parse(d).chat),
+  markRead: (chatId: string, messageId: number) =>
+    request('POST', `/chats/${chatId}/read`, (d) => MarkReadResponse.parse(d), { messageId }),
   members: (chatId: string) =>
     request('GET', `/chats/${chatId}/members`, (d) => ChatMembersResponse.parse(d).members),
   /** Newest first; pass the oldest id you have as `before` for the previous page. */

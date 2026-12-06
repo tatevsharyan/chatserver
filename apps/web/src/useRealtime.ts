@@ -2,6 +2,7 @@ import type { ChatSummary } from '@chat/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { addMessage } from './messages';
+import { bumpUnread, isReading } from './unread';
 import { applyPresence, trackActivity } from './presence';
 import { RealtimeClient, type RealtimeStatus } from './ws';
 
@@ -27,8 +28,15 @@ export function useRealtime(myUserId: string, notify: (text: string) => void): R
         wasOpen = true;
       },
       onEvent: (event) => {
-        if (event.type === 'message.new') addMessage(qc, event.message);
-        else if (event.type === 'presence') applyPresence(qc, event.userId, event.status);
+        if (event.type === 'message.new') {
+          addMessage(qc, event.message);
+          const { chatId, author } = event.message;
+          // Reading it now: ChatView marks it read. Otherwise it's unread.
+          if (author?.id !== myUserId && !isReading(chatId)) bumpUnread(qc, chatId);
+        } else if (event.type === 'chat.read') {
+          // Read in this or another tab: take the server's count.
+          void qc.invalidateQueries({ queryKey: ['chats'] });
+        } else if (event.type === 'presence') applyPresence(qc, event.userId, event.status);
         else if (event.type === 'friend.request' || event.type === 'friend.update') {
           // Contacts changed; a DM may have become writable or read-only (R4/R5).
           void qc.invalidateQueries({ queryKey: ['friends'] });

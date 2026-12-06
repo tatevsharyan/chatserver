@@ -56,6 +56,12 @@ export const ServerEvent = z.discriminatedUnion('type', [
       'unbanned',
     ]),
   }),
+  /** You read a chat (in any tab): clear its badge everywhere. */
+  z.object({
+    type: z.literal('chat.read'),
+    chatId: z.string().uuid(),
+    lastReadMessageId: z.number().int().nullable(),
+  }),
   /** Someone sent you a friend request. */
   z.object({ type: z.literal('friend.request'), request: FriendRequest }),
   /**

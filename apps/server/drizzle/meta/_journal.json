@@ -36,6 +36,13 @@
       "when": 1796042535337,
       "tag": "0004_friends_dms",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796043770286,
+      "tag": "0005_unread_backfill",
+      "breakpoints": true
     }
   ]
 }

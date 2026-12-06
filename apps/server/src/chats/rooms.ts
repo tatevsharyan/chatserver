@@ -8,6 +8,7 @@ import type {
   RoomInvite,
   UpdateRoomRequest,
 } from '@chat/shared';
+import { UNREAD_CAP } from '@chat/shared';
 import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { z } from 'zod';
@@ -16,6 +17,7 @@ import { uniqueViolation } from '../db/errors.js';
 import {
   chatMembers,
   chats,
+  messages,
   roomBans,
   roomInvites,
   userBans,
@@ -33,9 +35,16 @@ const CATALOG_LIMIT = 50;
 const ROOM_NAME_TAKEN = () =>
   new HttpError(409, 'room_name_taken', 'A room with this name already exists');
 
+/** My membership in a chat, as the summary needs it. */
+export interface MemberView {
+  role: MemberRole;
+  unread: number;
+  lastReadMessageId: number | null;
+}
+
 export function toChatSummary(
   chat: ChatRow,
-  role: MemberRole,
+  member: MemberView,
   dm: ChatSummary['dm'] = null,
 ): ChatSummary {
   return {
@@ -44,9 +53,48 @@ export function toChatSummary(
     name: chat.name,
     description: chat.description,
     visibility: chat.visibility,
-    role,
+    role: member.role,
     dm,
+    unread: member.unread,
+    lastReadMessageId: member.lastReadMessageId,
   };
+}
+
+/**
+ * Unread = messages from others after my read marker, counted up to UNREAD_CAP
+ * only, so a 10k-message room costs the same as a small one (index on
+ * messages(chat_id, id DESC)). Must be used where chat_members and chats are
+ * joined for `userId`.
+ */
+const unreadCount = (userId: string) => sql<number>`(
+  select count(*)::int from (
+    select 1 from ${messages}
+    where ${messages.chatId} = ${chats.id}
+      and ${messages.id} > coalesce(${chatMembers.lastReadMessageId}, 0)
+      and ${messages.authorId} is distinct from ${userId}
+    limit ${UNREAD_CAP}
+  ) as unread
+)`;
+
+/** Summary of one chat for one member (role, unread, DM state). Undefined if not a member. */
+export async function chatSummaryFor(
+  db: Db,
+  chatId: string,
+  userId: string,
+): Promise<ChatSummary | undefined> {
+  const [row] = await db
+    .select({
+      chat: chats,
+      role: chatMembers.role,
+      lastReadMessageId: chatMembers.lastReadMessageId,
+      unread: unreadCount(userId),
+    })
+    .from(chatMembers)
+    .innerJoin(chats, eq(chats.id, chatMembers.chatId))
+    .where(and(eq(chatMembers.chatId, chatId), eq(chatMembers.userId, userId)));
+  if (!row) return undefined;
+  const dm = row.chat.kind === 'dm' ? await dmInfo(db, row.chat, userId) : null;
+  return toChatSummary(row.chat, row, dm);
 }
 
 /** Peer and R4/R5 write state of one DM, as seen by `me`. */
@@ -60,11 +108,19 @@ export async function dmInfo(db: Db, chat: ChatRow, me: string): Promise<ChatSum
   return { peer: peer ?? null, canPost: !!peer && (await canMessage(db, me, peerId)) };
 }
 
-/** The caller's rooms (and, from step 10, DMs), by name. */
-/** The caller's rooms and DMs. DMs carry the peer and whether posting is allowed (R4/R5). */
+/**
+ * The caller's rooms and DMs with unread counts (also how messages that came
+ * in while offline show up on sign-in, R11). DMs carry the peer and whether
+ * posting is allowed (R4/R5).
+ */
 export async function listMyChats(db: Db, userId: string): Promise<ChatSummary[]> {
   const rows = await db
-    .select({ chat: chats, role: chatMembers.role })
+    .select({
+      chat: chats,
+      role: chatMembers.role,
+      lastReadMessageId: chatMembers.lastReadMessageId,
+      unread: unreadCount(userId),
+    })
     .from(chatMembers)
     .innerJoin(chats, eq(chats.id, chatMembers.chatId))
     .where(eq(chatMembers.userId, userId))
@@ -92,12 +148,12 @@ export async function listMyChats(db: Db, userId: string): Promise<ChatSummary[]
     for (const b of bans) banned.add(b.blocker === userId ? b.blocked : b.blocker);
   }
 
-  return rows.map(({ chat, role }) => {
-    if (chat.kind !== 'dm') return toChatSummary(chat, role);
+  return rows.map(({ chat, ...member }) => {
+    if (chat.kind !== 'dm') return toChatSummary(chat, member);
     const peerId = dmPeerId(chat, userId);
     const peer = (peerId && peers.get(peerId)) || null;
     const canPost = !!peer && friends.has(peer.id) && !banned.has(peer.id);
-    return toChatSummary(chat, role, { peer, canPost });
+    return toChatSummary(chat, member, { peer, canPost });
   });
 }
 
@@ -119,7 +175,7 @@ export async function createRoom(
         })
         .returning();
       await tx.insert(chatMembers).values({ chatId: chat!.id, userId: owner.id, role: 'owner' });
-      return toChatSummary(chat!, 'owner');
+      return toChatSummary(chat!, { role: 'owner', unread: 0, lastReadMessageId: null });
     });
   } catch (err) {
     if (uniqueViolation(err) === null) throw err;
@@ -159,7 +215,10 @@ export async function searchPublicRooms(
   return rows.map((r) => ({ ...r, name: r.name ?? '' }));
 }
 
-/** Adds the user as a plain member and consumes any invitation. */
+/**
+ * Adds the user as a plain member and consumes any invitation. The read
+ * marker starts at the newest message: joining doesn't mean "99+" of history.
+ */
 export async function joinRoom(db: Db, chat: ChatRow, userId: string): Promise<void> {
   await db.transaction(async (tx) => {
     await tx
@@ -167,9 +226,37 @@ export async function joinRoom(db: Db, chat: ChatRow, userId: string): Promise<v
       .where(and(eq(roomInvites.chatId, chat.id), eq(roomInvites.userId, userId)));
     await tx
       .insert(chatMembers)
-      .values({ chatId: chat.id, userId, role: 'member' })
+      .values({
+        chatId: chat.id,
+        userId,
+        role: 'member',
+        lastReadMessageId: sql`(select max(${messages.id}) from ${messages} where ${messages.chatId} = ${chat.id})`,
+      })
       .onConflictDoNothing();
   });
+}
+
+/**
+ * Moves my read marker forward to `messageId` (or the newest message), never
+ * backward and never past the chat's newest message. Returns the marker.
+ */
+export async function markRead(
+  db: Db,
+  chatId: string,
+  userId: string,
+  messageId: number | undefined,
+): Promise<number | null> {
+  const newest = sql`(select max(${messages.id}) from ${messages} where ${messages.chatId} = ${chatId})`;
+  const target = messageId === undefined ? newest : sql`least(${messageId}, ${newest})`;
+  const [row] = await db
+    .update(chatMembers)
+    .set({
+      lastReadMessageId: sql`greatest(coalesce(${chatMembers.lastReadMessageId}, 0), coalesce(${target}, 0))`,
+    })
+    .where(and(eq(chatMembers.chatId, chatId), eq(chatMembers.userId, userId)))
+    .returning({ lastReadMessageId: chatMembers.lastReadMessageId });
+  // An empty chat leaves 0 behind; report it as "nothing read".
+  return row?.lastReadMessageId || null;
 }
 
 export async function leaveRoom(db: Db, chatId: string, userId: string): Promise<void> {

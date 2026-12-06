@@ -93,6 +93,8 @@ describe('GET /chats', () => {
         visibility: 'public',
         role: 'owner',
         dm: null,
+        unread: 0,
+        lastReadMessageId: null,
       },
     ]);
 
