@@ -54,3 +54,39 @@ export type ApiError = z.infer<typeof ApiError>;
 /** DELETE /me: the current password confirms it (R10). */
 export const DeleteAccountRequest = z.object({ password: z.string().min(1).max(PASSWORD_MAX) });
 export type DeleteAccountRequest = z.input<typeof DeleteAccountRequest>;
+
+/** POST /auth/password/change: the current password confirms it (§5). */
+export const ChangePasswordRequest = z.object({
+  currentPassword: z.string().min(1).max(PASSWORD_MAX),
+  newPassword: passwordSchema,
+});
+export type ChangePasswordRequest = z.input<typeof ChangePasswordRequest>;
+
+/** POST /auth/password/forgot: always 204, whether or not the email is registered. */
+export const ForgotPasswordRequest = z.object({ email: emailSchema });
+export type ForgotPasswordRequest = z.input<typeof ForgotPasswordRequest>;
+
+/** POST /auth/password/reset: the token from the e-mailed link. */
+export const ResetPasswordRequest = z.object({
+  token: z.string().min(1).max(128),
+  newPassword: passwordSchema,
+});
+export type ResetPasswordRequest = z.input<typeof ResetPasswordRequest>;
+
+/** One signed-in browser, for the Sessions screen (§5). */
+export const SessionInfo = z.object({
+  id: z.string().uuid(),
+  userAgent: z.string().nullable(),
+  ip: z.string().nullable(),
+  createdAt: z.string(),
+  lastSeenAt: z.string(),
+  /** The browser making this request. */
+  current: z.boolean(),
+});
+export type SessionInfo = z.infer<typeof SessionInfo>;
+
+export const SessionsResponse = z.object({ sessions: z.array(SessionInfo) });
+export type SessionsResponse = z.infer<typeof SessionsResponse>;
+
+export const RevokeOthersResponse = z.object({ revoked: z.number().int() });
+export type RevokeOthersResponse = z.infer<typeof RevokeOthersResponse>;

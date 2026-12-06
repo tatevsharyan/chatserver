@@ -32,6 +32,8 @@ services:
     environment:
       DATABASE_URL: postgres://chat:chat@db:5432/chat
       SMTP_URL: smtp://mailpit:1025
+      # Password reset links start with this: where your browser opens the app.
+      APP_URL: ${APP_URL:-http://localhost:3000}
       FILES_DIR: /data/files
       COOKIE_SECURE: 'false'
       PORT: '3000'

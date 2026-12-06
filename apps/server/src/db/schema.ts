@@ -58,6 +58,25 @@ export const sessions = pgTable(
 
 export type SessionRow = typeof sessions.$inferSelect;
 
+/**
+ * One-time password reset tokens (DESIGN.md §5): only the hash is stored,
+ * valid for an hour. A used token keeps its row (used_at set), which also
+ * dates the last request for the once-a-minute limit.
+ */
+export const passwordResets = pgTable(
+  'password_resets',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+  },
+  (t) => [index('password_resets_user_id_idx').on(t.userId)],
+);
+
 export const chatKind = pgEnum('chat_kind', ['room', 'dm']);
 export const roomVisibility = pgEnum('room_visibility', ['public', 'private']);
 

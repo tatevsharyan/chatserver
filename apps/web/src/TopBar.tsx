@@ -22,6 +22,7 @@ export function TopBar({
   onToggleSidebar,
   onSignOut,
   signingOut,
+  onChangePassword,
   onDeleteAccount,
 }: {
   user: PublicUser;
@@ -30,6 +31,7 @@ export function TopBar({
   onToggleSidebar: () => void;
   onSignOut: () => void;
   signingOut: boolean;
+  onChangePassword: () => void;
   onDeleteAccount: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -85,6 +87,15 @@ export function TopBar({
             </div>
             <button role="menuitem" onClick={onSignOut} disabled={signingOut}>
               Sign out
+            </button>
+            <button
+              role="menuitem"
+              onClick={() => {
+                setMenuOpen(false);
+                onChangePassword();
+              }}
+            >
+              Change password…
             </button>
             <button
               role="menuitem"

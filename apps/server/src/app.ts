@@ -12,6 +12,8 @@ import { registerErrorHandler } from './http/errors.js';
 import { PresenceTracker } from './realtime/presence.js';
 import { ConnectionRegistry } from './realtime/registry.js';
 import { registerRealtime } from './realtime/ws.js';
+import { smtpMailer, type Mailer } from './mail/mailer.js';
+import { accountRoutes } from './routes/account.js';
 import { authRoutes } from './routes/auth.js';
 import { chatRoutes } from './routes/chats.js';
 import { friendRoutes } from './routes/friends.js';
@@ -30,9 +32,16 @@ export interface AppDeps {
   db: Db;
   config: Config;
   logger?: FastifyServerOptions['logger'];
+  /** Defaults to SMTP at SMTP_URL; tests pass a recorder. */
+  mailer?: Mailer;
 }
 
-export async function buildApp({ db, config, logger = true }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({
+  db,
+  config,
+  logger = true,
+  mailer = smtpMailer(config.SMTP_URL, config.MAIL_FROM),
+}: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger });
 
   // Accept only JSON and multipart bodies. A cross-site <form> can send
@@ -69,6 +78,7 @@ export async function buildApp({ db, config, logger = true }: AppDeps): Promise<
   });
 
   authRoutes(app, db, config, registry);
+  accountRoutes(app, db, config, registry, mailer);
   chatRoutes(app, db, registry, presence, config);
   roomRoutes(app, db, registry, config);
   friendRoutes(app, db, registry, presence);

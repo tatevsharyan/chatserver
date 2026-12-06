@@ -15,6 +15,9 @@ import {
   type UpdateRoomRequest,
   HistoryResponse,
   SendMessageResponse,
+  SessionsResponse,
+  RevokeOthersResponse,
+  type ChangePasswordRequest,
   type LoginRequest,
   type Message,
   type RegisterRequest,
@@ -69,6 +72,19 @@ export const api = {
   logout: () => request('POST', '/auth/logout', () => undefined),
   /** R10: needs the current password. Ends every session. */
   deleteAccount: (password: string) => request('DELETE', '/me', () => undefined, { password }),
+  /** Keeps this session, signs out the others. */
+  changePassword: (body: ChangePasswordRequest) =>
+    request('POST', '/auth/password/change', () => undefined, body),
+  /** Always succeeds (204), whether or not the email has an account. */
+  forgotPassword: (email: string) =>
+    request('POST', '/auth/password/forgot', () => undefined, { email }),
+  /** Signs out every session of the account. */
+  resetPassword: (token: string, newPassword: string) =>
+    request('POST', '/auth/password/reset', () => undefined, { token, newPassword }),
+  sessions: () => request('GET', '/sessions', (d) => SessionsResponse.parse(d).sessions),
+  revokeSession: (id: string) => request('DELETE', `/sessions/${id}`, () => undefined),
+  revokeOtherSessions: () =>
+    request('POST', '/sessions/revoke-others', (d) => RevokeOthersResponse.parse(d).revoked),
   /** Owner only (R9). */
   deleteRoom: (chatId: string) => request('DELETE', `/rooms/${chatId}`, () => undefined),
 

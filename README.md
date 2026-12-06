@@ -9,7 +9,7 @@ docker compose up --build
 ```
 
 - App: http://localhost:3000
-- Mailpit (outgoing mail): http://localhost:8025
+- Mailpit (outgoing mail): http://localhost:8025. "Forgot password?" on the sign-in page sends the reset link here; open it from the Mailpit inbox. Links start with `APP_URL` (default `http://localhost:3000`); set it if you open the app at another address.
 
 Migrations run automatically when the app starts. On first start the demo users
 `alice@example.com` and `bob@example.com` are created (password `password123`).
@@ -26,6 +26,7 @@ Smoke tests against the running stack (optional base URL argument):
 - `node scripts/smoke-files.mjs`: upload an image and a file, sniffing, 3 MB image limit, inline vs download, banned user loses access (R8) (Node 22+)
 - `node scripts/smoke-messages.mjs`: reply quotes, author-only edit with "edited", delete by author/owner, "message deleted" (Node 22+)
 - `node scripts/smoke-delete.mjs`: owner-only room deletion with files (R9), account deletion with password, owned rooms only, messages kept as "deleted user" (R10, Q5) (Node 22+)
+- `node scripts/smoke-sessions.mjs`: sessions list, revoke one or all others (R2), password change, reset by e-mail read back from Mailpit (Node 22+)
 - `node scripts/smoke-chat.mjs`: send → live delivery, history paging, offline messages (Node 22+)
 - `node scripts/smoke-presence.mjs`: online/offline across tabs, logout, members endpoint; `SMOKE_AFK=1` also waits ~65 s for AFK (Node 22+)
 

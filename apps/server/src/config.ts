@@ -11,6 +11,13 @@ const ConfigSchema = z.object({
   FILES_DIR: z.string().default('./data/files'),
   PUBLIC_DIR: z.string().default(fileURLToPath(new URL('../public', import.meta.url))),
   SMTP_URL: z.string().default('smtp://localhost:1025'),
+  MAIL_FROM: z.string().default('Chat <no-reply@chat.local>'),
+  /** Where the browser opens the app; e-mailed links start with it (never the request's Host). */
+  APP_URL: z
+    .string()
+    .url()
+    .default('http://localhost:3000')
+    .transform((s) => s.replace(/\/+$/, '')),
   COOKIE_SECURE: bool.default('false'),
   SEED_DEMO_USERS: bool.default('true'),
   /**

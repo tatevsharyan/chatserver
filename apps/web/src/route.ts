@@ -10,7 +10,9 @@ export type Route =
   | { page: 'chat'; chatId: string }
   | { page: 'rooms' }
   | { page: 'contacts' }
-  | { page: 'sessions' };
+  | { page: 'sessions' }
+  /** The link from a password reset e-mail; works signed in or out. */
+  | { page: 'reset'; token: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -28,17 +30,24 @@ export function parseRoute(hash: string): Route {
       return { page: 'contacts' };
     case 'sessions':
       return { page: 'sessions' };
+    case 'reset':
+      return parts[1] ? { page: 'reset', token: parts[1] } : { page: 'home' };
     default:
       return { page: 'home' };
   }
 }
 
 export function routeHref(route: Route): string {
-  return route.page === 'chat'
-    ? `#/chat/${route.chatId}`
-    : route.page === 'home'
-      ? '#/'
-      : `#/${route.page}`;
+  switch (route.page) {
+    case 'chat':
+      return `#/chat/${route.chatId}`;
+    case 'reset':
+      return `#/reset/${route.token}`;
+    case 'home':
+      return '#/';
+    default:
+      return `#/${route.page}`;
+  }
 }
 
 /** Current route plus a navigate function (`replace` avoids a history entry). */

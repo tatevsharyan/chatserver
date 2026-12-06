@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { createDb, type Db } from '../src/db/client.js';
+import type { Mail } from '../src/mail/mailer.js';
 
 export const TEST_DATABASE_URL =
   process.env.DATABASE_URL_TEST ?? 'postgres://chat:chat@localhost:5432/chat_test';
@@ -15,6 +16,8 @@ export interface TestContext {
   db: Db;
   /** This app's FILES_DIR: a fresh temp directory, removed on close. */
   filesDir: string;
+  /** E-mails the app "sent", in order. */
+  mail: Mail[];
   close: () => Promise<void>;
 }
 
@@ -27,12 +30,15 @@ export async function createTestApp(): Promise<TestContext> {
     FILES_DIR: filesDir,
   });
   const { db, pool } = createDb(TEST_DATABASE_URL);
-  const app = await buildApp({ db, config, logger: false });
+  const mail: Mail[] = [];
+  const mailer = { send: async (m: Mail) => void mail.push(m) };
+  const app = await buildApp({ db, config, logger: false, mailer });
   await app.ready();
   return {
     app,
     db,
     filesDir,
+    mail,
     close: async () => {
       await app.close();
       await pool.end();
