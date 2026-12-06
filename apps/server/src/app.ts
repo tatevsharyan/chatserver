@@ -70,7 +70,7 @@ export async function buildApp({ db, config, logger = true }: AppDeps): Promise<
 
   authRoutes(app, db, config, registry);
   chatRoutes(app, db, registry, presence, config);
-  roomRoutes(app, db, registry);
+  roomRoutes(app, db, registry, config);
   friendRoutes(app, db, registry, presence);
 
   // Built web app (apps/web → apps/server/public). Absent in dev and tests.

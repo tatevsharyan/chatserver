@@ -67,6 +67,10 @@ export const api = {
   login: (body: LoginRequest) =>
     request('POST', '/auth/login', (d) => AuthResponse.parse(d).user, body),
   logout: () => request('POST', '/auth/logout', () => undefined),
+  /** R10: needs the current password. Ends every session. */
+  deleteAccount: (password: string) => request('DELETE', '/me', () => undefined, { password }),
+  /** Owner only (R9). */
+  deleteRoom: (chatId: string) => request('DELETE', `/rooms/${chatId}`, () => undefined),
 
   chats: () => request('GET', '/chats', (d) => ChatListResponse.parse(d).chats),
   createRoom: (body: CreateRoomRequest) =>

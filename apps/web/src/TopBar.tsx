@@ -22,6 +22,7 @@ export function TopBar({
   onToggleSidebar,
   onSignOut,
   signingOut,
+  onDeleteAccount,
 }: {
   user: PublicUser;
   route: Route;
@@ -29,6 +30,7 @@ export function TopBar({
   onToggleSidebar: () => void;
   onSignOut: () => void;
   signingOut: boolean;
+  onDeleteAccount: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -83,6 +85,16 @@ export function TopBar({
             </div>
             <button role="menuitem" onClick={onSignOut} disabled={signingOut}>
               Sign out
+            </button>
+            <button
+              role="menuitem"
+              className="link danger"
+              onClick={() => {
+                setMenuOpen(false);
+                onDeleteAccount();
+              }}
+            >
+              Delete account…
             </button>
           </div>
         )}

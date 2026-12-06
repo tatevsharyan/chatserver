@@ -1,4 +1,10 @@
-import { LoginRequest, RegisterRequest, WsCloseCode, type AuthResponse } from '@chat/shared';
+import {
+  DeleteAccountRequest,
+  LoginRequest,
+  RegisterRequest,
+  WsCloseCode,
+  type AuthResponse,
+} from '@chat/shared';
 import { eq, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { authOf, requireAuth } from '../auth/hooks.js';
@@ -10,6 +16,7 @@ import {
   setSessionCookie,
 } from '../auth/sessions.js';
 import { toPublicUser } from '../auth/users.js';
+import { deleteAccount } from '../chats/deletion.js';
 import type { Config } from '../config.js';
 import type { Db } from '../db/client.js';
 import { uniqueViolation } from '../db/errors.js';
@@ -106,5 +113,44 @@ export function authRoutes(
 
   app.get('/me', { preHandler: requireAuth }, async (request): Promise<AuthResponse> => {
     return { user: toPublicUser(authOf(request).user) };
+  });
+
+  /**
+   * Deletes the account (R10, §5). The current password confirms it. Owned
+   * rooms go with their files; messages elsewhere stay as "deleted user" (Q5).
+   * Every session ends and every tab is signed out.
+   */
+  app.delete('/me', { preHandler: requireAuth }, async (request, reply) => {
+    const { password } = parse(DeleteAccountRequest, request.body);
+    const { user } = authOf(request);
+    if (!(await verifyPassword(user.passwordHash, password))) {
+      throw new HttpError(403, 'wrong_password', 'Wrong password');
+    }
+
+    const gone = await deleteAccount(db, user.id, config.FILES_DIR, request.log);
+
+    for (const { chatId, memberIds } of gone.ownedRooms) {
+      for (const id of memberIds) {
+        registry.sendToUser(id, {
+          type: 'membership',
+          chatId,
+          userId: user.id,
+          change: 'room_deleted',
+        });
+      }
+    }
+    for (const { chatId, memberIds } of gone.leftChats) {
+      for (const id of memberIds) {
+        registry.sendToUser(id, { type: 'membership', chatId, userId: user.id, change: 'left' });
+      }
+    }
+    for (const id of gone.friendIds) {
+      registry.sendToUser(id, { type: 'friend.update', userId: user.id, change: 'removed' });
+    }
+    for (const sessionId of gone.sessionIds) {
+      registry.closeSession(sessionId, WsCloseCode.SessionEnded, 'account_deleted');
+    }
+    clearSessionCookie(reply);
+    return reply.code(204).send();
   });
 }

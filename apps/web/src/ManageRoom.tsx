@@ -324,7 +324,54 @@ function SettingsTab({ chat, onSaved }: { chat: ChatSummary; onSaved: () => void
           </button>
         </div>
       )}
+      {isOwner && <DeleteRoom chat={chat} />}
     </form>
+  );
+}
+
+/**
+ * Owner only (§8). Typing the name is a UI safeguard; the server's rule is
+ * "owner only". Messages and files are deleted for good (R9).
+ */
+function DeleteRoom({ chat }: { chat: ChatSummary }) {
+  const qc = useQueryClient();
+  const [typed, setTyped] = useState('');
+  const remove = useMutation({
+    mutationFn: () => api.deleteRoom(chat.id),
+    // The layout moves off the room once it leaves the chat list.
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: ['messages', chat.id] });
+      void qc.invalidateQueries({ queryKey: ['chats'] });
+      void qc.invalidateQueries({ queryKey: ['catalog'] });
+    },
+  });
+  return (
+    <fieldset style={styles.danger}>
+      <legend style={{ color: 'var(--danger)', fontWeight: 600 }}>Danger zone</legend>
+      <p style={{ margin: '0 0 8px' }}>
+        Deleting <strong>#{chat.name}</strong> removes it for everyone, with all its messages and
+        files. This can’t be undone.
+      </p>
+      <label>
+        Type <strong>{chat.name}</strong> to confirm
+        <input
+          style={styles.input}
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          aria-label="Room name to confirm deletion"
+        />
+      </label>
+      {remove.error && <p style={styles.error}>{remove.error.message}</p>}
+      <button
+        type="button"
+        className="danger-button"
+        disabled={typed !== chat.name || remove.isPending}
+        onClick={() => remove.mutate()}
+        style={{ marginTop: 8 }}
+      >
+        Delete room
+      </button>
+    </fieldset>
   );
 }
 
@@ -350,5 +397,11 @@ const styles = {
   dot: { display: 'inline-block', width: 9, height: 9, borderRadius: '50%' },
   input: { display: 'block', width: '100%', marginTop: 4 },
   muted: { color: 'var(--muted)', fontSize: 13 },
+  danger: {
+    marginTop: 16,
+    padding: 12,
+    border: '1px solid var(--danger)',
+    borderRadius: 'var(--radius)',
+  },
   error: { color: 'var(--danger)', fontSize: 13 },
 } satisfies Record<string, CSSProperties>;

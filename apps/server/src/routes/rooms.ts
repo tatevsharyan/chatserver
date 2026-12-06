@@ -43,13 +43,20 @@ import {
   unban,
   updateRoom,
 } from '../chats/rooms.js';
+import { deleteRoom } from '../chats/deletion.js';
+import type { Config } from '../config.js';
 import type { Db } from '../db/client.js';
 import { HttpError, parse } from '../http/errors.js';
 import type { ConnectionRegistry } from '../realtime/registry.js';
 
 type MembershipChange = Extract<ServerEvent, { type: 'membership' }>['change'];
 
-export function roomRoutes(app: FastifyInstance, db: Db, registry: ConnectionRegistry): void {
+export function roomRoutes(
+  app: FastifyInstance,
+  db: Db,
+  registry: ConnectionRegistry,
+  config: Config,
+): void {
   /** Tells the chat's members (and `userId`, member or not) after a committed change. */
   const announce = (chatId: string, userId: string, change: MembershipChange) =>
     publishToChat(db, registry, chatId, { type: 'membership', chatId, userId, change }, [userId]);
@@ -151,6 +158,23 @@ export function roomRoutes(app: FastifyInstance, db: Db, registry: ConnectionReg
     await updateRoom(db, chat.id, patch);
     await announce(chat.id, user.id, 'room_updated');
     return { chat: (await chatSummaryFor(db, chat.id, user.id))! };
+  });
+
+  /** Owner only (§8). Messages, files (disk too) and memberships all go (R9). */
+  app.delete('/rooms/:id', { preHandler: requireAuth }, async (request, reply) => {
+    const { id } = parse(ChatIdParams, request.params);
+    const { user } = authOf(request);
+    const { chat } = await assertCanManageRoom(db, user, id, 'owner');
+    const members = await deleteRoom(db, chat.id, config.FILES_DIR, request.log);
+    for (const memberId of members) {
+      registry.sendToUser(memberId, {
+        type: 'membership',
+        chatId: chat.id,
+        userId: user.id,
+        change: 'room_deleted',
+      });
+    }
+    return reply.code(204).send();
   });
 
   app.post('/rooms/:id/admins/:userId', { preHandler: requireAuth }, async (request, reply) => {

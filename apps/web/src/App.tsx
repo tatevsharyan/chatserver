@@ -6,6 +6,7 @@ import { CatalogPage } from './CatalogPage';
 import { ChatView } from './ChatView';
 import { ContactsPage } from './ContactsPage';
 import { CreateRoomModal } from './CreateRoomModal';
+import { DeleteAccountModal } from './DeleteAccountModal';
 import { MEMBERS_WIDTH, MembersPanel } from './MembersPanel';
 import { RoomActions } from './RoomActions';
 import { Sidebar } from './Sidebar';
@@ -32,6 +33,7 @@ function SignedIn({ user }: { user: PublicUser }) {
   const realtime = useRealtime(user.id, notify);
   const chats = useQuery({ queryKey: ['chats'], queryFn: api.chats });
   const [creating, setCreating] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [membersWidth, setMembersWidth] = useStoredNumber(
@@ -96,6 +98,7 @@ function SignedIn({ user }: { user: PublicUser }) {
         onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
         onSignOut={() => logout.mutate()}
         signingOut={logout.isPending}
+        onDeleteAccount={() => setDeletingAccount(true)}
       />
       <div className={layoutClass} style={{ '--members-w': `${membersWidth}px` } as CSSProperties}>
         <Sidebar
@@ -172,6 +175,13 @@ function SignedIn({ user }: { user: PublicUser }) {
         )}
       </div>
 
+      {deletingAccount && (
+        <DeleteAccountModal
+          user={user}
+          chats={chats.data ?? []}
+          onClose={() => setDeletingAccount(false)}
+        />
+      )}
       {creating && (
         <CreateRoomModal
           onClose={() => setCreating(false)}

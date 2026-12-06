@@ -57,6 +57,15 @@ export function useRealtime(myUserId: string, notify: (text: string) => void): R
             qc.removeQueries({ queryKey: ['messages', event.chatId] });
             qc.removeQueries({ queryKey: ['members', event.chatId] });
           }
+          if (event.change === 'room_deleted') {
+            const name = qc
+              .getQueryData<ChatSummary[]>(['chats'])
+              ?.find((c) => c.id === event.chatId)?.name;
+            // The owner who deleted it already knows.
+            if (event.userId !== myUserId) notify(`#${name ?? 'a room'} was deleted by its owner.`);
+            qc.removeQueries({ queryKey: ['messages', event.chatId] });
+            qc.removeQueries({ queryKey: ['members', event.chatId] });
+          }
           // Membership, roles, settings or invitations changed: refresh the lists.
           void qc.invalidateQueries({ queryKey: ['chats'] });
           void qc.invalidateQueries({ queryKey: ['roomInvites', event.chatId] });

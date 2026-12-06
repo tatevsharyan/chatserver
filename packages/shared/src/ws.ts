@@ -46,7 +46,8 @@ export const ServerEvent = z.discriminatedUnion('type', [
    * Something about a chat's membership or settings changed; clients refetch
    * the affected lists. Sent to the chat's members and to the user concerned
    * (`userId`): joined/left/role_changed/banned/unbanned name the member, invited/
-   * invite_revoked/invite_declined the invitee, room_updated the owner.
+   * invite_revoked/invite_declined the invitee, room_updated and room_deleted
+   * the owner (room_deleted goes to everyone who was a member).
    */
   z.object({
     type: z.literal('membership'),
@@ -62,6 +63,7 @@ export const ServerEvent = z.discriminatedUnion('type', [
       'room_updated',
       'banned',
       'unbanned',
+      'room_deleted',
     ]),
   }),
   /** You read a chat (in any tab): clear its badge everywhere. */

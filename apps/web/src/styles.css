@@ -803,3 +803,9 @@ button.reply-quote:hover {
 .message.flash {
   animation: flash 1.6s ease-out;
 }
+
+button.danger-button {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
