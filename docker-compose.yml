@@ -8,8 +8,10 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      # Exposed for local dev and tests (pnpm dev / pnpm test).
-      - '5432:5432'
+      # Exposed for local dev and tests (pnpm dev / pnpm test). If 5432 is taken
+      # on your machine: DB_PORT=5433 docker compose up (and point
+      # DATABASE_URL / DATABASE_URL_TEST at that port for pnpm dev / pnpm test).
+      - '${DB_PORT:-5432}:5432'
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U chat -d chat']
       interval: 2s

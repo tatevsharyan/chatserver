@@ -43,6 +43,23 @@ These are the invariants tests and reviewers will poke at. Each should have a se
 | R11 | Messages to offline users persist and show up on next connect                             | §2.5.6         |
 | R12 | No forced autoscroll when the user has scrolled up                                        | §4.2           |
 
+Where each rule is tested (server tests in `apps/server/test/`, web in `apps/web/src/`):
+
+| #   | Tests                                                                                                 |
+| --- | ----------------------------------------------------------------------------------------------------- |
+| R1  | `auth.test.ts` (email, username regardless of case), `rooms.test.ts` (room names)                     |
+| R2  | `auth.test.ts` (logout), `ws.test.ts` (only that session's sockets close), `account.test.ts` (revoke) |
+| R3  | `presence.test.ts` (`computeStatus`, plus AFK across tabs over WebSocket)                             |
+| R4  | `friends.test.ts` "DMs (R4, R5)", `files.test.ts` (no files into a frozen DM)                         |
+| R5  | `friends.test.ts` (block ends the friendship, DM read-only), `messages.test.ts` (no edits or deletes) |
+| R6  | `rooms.test.ts` (owner can't leave), `roles.test.ts` (keeps admin), `bans.test.ts` (can't be banned)  |
+| R7  | `bans.test.ts` "R7: banned users stay out until unbanned", `rooms.test.ts` (join, invitation)         |
+| R8  | `bans.test.ts` (read and post access go at once), `files.test.ts` "downloading (R8)" (files stay)     |
+| R9  | `deletion.test.ts` "DELETE /rooms/:id" (rows cascade, directory removed)                              |
+| R10 | `deletion.test.ts` "DELETE /me" (owned rooms only, messages kept as "deleted user")                   |
+| R11 | `chat.test.ts`, `unread.test.ts` (messages to offline users show up on next sign-in)                  |
+| R12 | `apps/web/src/scroll.test.ts` (`onArrival`: follow only at the bottom or for your own message)        |
+
 ## 3. Architecture
 
 Single server process is enough for 300 users / 1000-member rooms. No Redis, no broker: keep realtime fan-out in memory, keep truth in Postgres.
@@ -284,11 +301,11 @@ Two days, so the order matters more than polish. Each stage ends with something 
 14. Account deletion + room deletion cascades including files on disk.
 15. Sessions screen with revoke; password reset via Mailpit; password change.
 16. Scroll behaviour polish (R12), empty states, error toasts.
-17. Final pass: fresh clone → `docker compose up` → register two users → walk the demo script below.
+17. Final pass: fresh clone → `docker compose up` → register two users → walk the demo script below. `node scripts/smoke-demo.mjs` runs the same script over the API (`SMOKE_AFK=1` includes the AFK wait).
 
 ### Demo script (5 min)
 
-Register alice + bob → alice creates public `#general` and private `#core` → bob finds `#general` in catalog, joins → chat with reply, edit, paste an image → presence flips to AFK → alice bans bob from `#general`, bob loses the room and the image link 403s → friend request + DM → bob user-bans alice, DM becomes read-only → alice deletes `#core`.
+Sign in as the seeded alice and bob (or register two users) → alice creates public `#general` and private `#core` → bob finds `#general` in catalog, joins → chat with reply, edit, paste an image → presence flips to AFK → alice bans bob from `#general`, bob loses the room and the image link 404s (non-members get 404, so private ids don't leak) → friend request + DM → bob user-bans alice, DM becomes read-only → alice deletes `#core`.
 
 ## 12. Stretch: Jabber / XMPP (§6)
 
@@ -304,9 +321,9 @@ Only start if Stage 2 + attachments are solid. Treat it as integration:
 ## 13. Open questions (decide once, write the answer here)
 
 - ~~Q1 Stack~~ — decided: TypeScript stack in §3.
-- **Q2** Can an admin ban/remove another admin, or only the owner? Spec only says the owner may remove any admin. _Default here: only the owner._
-- **Q3** Can admins grant admin, or only the owner? Spec lists only removal for admins. _Default here: admins can grant._
-- **Q4** Can any member invite to a private room? §2.4.9 says “users may invite”. _Default here: yes, any member._
+- ~~**Q2**~~ Only the owner can ban/remove an admin (decided Nov 30, step 8).
+- ~~**Q3**~~ Admins can make a plain member admin, as can the owner (decided Nov 30, step 7).
+- ~~**Q4**~~ Any member can invite to a private room (decided Nov 30, step 6).
 - ~~**Q5**~~ On account deletion, messages in other people's rooms and DMs stay, with the author shown as "deleted user" (decided Dec 6, step 14). Files the user uploaded there stay with those rooms. The other person keeps the DM history read-only, and a DM with nobody left is deleted.
 - ~~**Q6**~~ Password reset e-mails go through Mailpit in compose (decided Dec 7, step 15).
 - **Presence audience (decided Nov 29, narrowed Nov 30):** a presence change goes to everyone who shares a chat with the user (room co-members; friends join in step 10). `GET /chats/:id/members` lists members with role and status.
